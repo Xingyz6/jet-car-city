@@ -1,0 +1,19 @@
+# Godot 缓存与导入产物
+.godot/
+*.translation
+.import/
+
+# 构建产物 / 安装包：发到 GitHub Releases，不进仓库
+build/
+dist/
+安装包/
+*.app/
+*.dmg
+*.zip
+*.pck
+*.exe
+
+# 截图与临时文件
+shots/
+*.tmp
+.DS_Store
