@@ -91,10 +91,19 @@ func _process(delta: float) -> void:
 
 	# --closecam 只给截图用：贴到车身旁边，正常游玩距离不变
 	var close := "--closecam" in OS.get_cmdline_user_args()
+	var aerial := "--aerial" in OS.get_cmdline_user_args()
 	# 后侧 3/4：能看到轮毂、进气口、尾灯和座舱，而不是只看见车顶
-	var dist := (4.6 if close else 9.0) + ratio * (0.15 if close else 1.1)
-	var height := (1.55 if close else 3.7) + ratio * (0.08 if close else 0.25)
-	var side := 2.5 if close else 0.0
+	var dist := 9.0 + ratio * 1.1
+	var height := 3.7 + ratio * 0.25
+	var side := 0.0
+	if close:
+		dist = 4.6 + ratio * 0.15
+		height = 1.55 + ratio * 0.08
+		side = 2.5
+	elif aerial:
+		dist = 26.0
+		height = 38.0
+		side = 10.0
 	var pivot := car_pos + Vector3(0, 0.7 if close else 1.6, 0)
 	var want := car_pos + rot * Vector3(side, height, dist)
 	want.y = maxf(want.y, 2.2)
@@ -102,12 +111,13 @@ func _process(delta: float) -> void:
 	# 防穿墙：先算理想拉近距离，再"拉近快、放开慢"，
 	# 避免射线扫过楼边时相机被猛地拽一下
 	var target_clip := pivot.distance_to(want)
-	var space := car.get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(pivot, want)
-	q.exclude = [car.get_rid()]
-	var hit := space.intersect_ray(q)
-	if hit:
-		target_clip = maxf(pivot.distance_to(hit.position) - 0.45, 2.0)
+	if not aerial:
+		var space := car.get_world_3d().direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(pivot, want)
+		q.exclude = [car.get_rid()]
+		var hit := space.intersect_ray(q)
+		if hit:
+			target_clip = maxf(pivot.distance_to(hit.position) - 0.45, 2.0)
 
 	if not is_finite(clip) or clip > 50.0:
 		clip = target_clip  # 首帧直接就位，避免开局相机从 27m 外飞过来
@@ -120,7 +130,9 @@ func _process(delta: float) -> void:
 	cam.global_position = pivot + dir * clip
 
 	var look := car_pos + Vector3(0, 0.82 if close else 1.5, 0)
-	if not close:
+	if aerial:
+		look = car_pos + rot * Vector3(0, -18.0, -70.0)
+	elif not close:
 		look += rot * Vector3(0, 0, -6)
 	if cam.global_position.distance_to(look) > 0.2:
 		cam.look_at(look, Vector3.UP)

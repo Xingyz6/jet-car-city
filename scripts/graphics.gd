@@ -221,18 +221,18 @@ func _sky_pack(i: int) -> Dictionary:
 				"gbot": Color(0.28, 0.50, 0.82),
 				"ghor": Color(0.64, 0.84, 1.0),
 				"curve": 0.62,
-				"genergy": 1.05,
+				"genergy": 0.92,
 				"sun_disk": 32.0,
 				"sun_curve": 0.035,
-				"fog": Color(0.62, 0.84, 1.0),
-				"vol": Color(0.70, 0.86, 1.0),
-				"amb": 0.62,
+				"fog": Color(0.55, 0.75, 0.95),
+				"vol": Color(0.62, 0.78, 0.95),
+				"amb": 0.42,
 				"sun_rot": Vector3(-48, -36, 0),
-				"sun_e": 1.15,
-				"sun_col": Color(1.0, 0.98, 0.92),
+				"sun_e": 0.88,
+				"sun_col": Color(1.0, 0.97, 0.90),
 				"sun_soft": 0.25,
-				"exposure": 0.98,
-				"sat": 1.18,
+				"exposure": 0.86,
+				"sat": 1.2,
 				"lamp": 0.2,
 				"stars": 0.0,
 			}
@@ -243,18 +243,18 @@ func _sky_pack(i: int) -> Dictionary:
 				"gbot": Color(0.36, 0.12, 0.28),
 				"ghor": Color(0.98, 0.38, 0.32),
 				"curve": 0.055,
-				"genergy": 1.15,
+				"genergy": 0.95,
 				"sun_disk": 40.0,
 				"sun_curve": 0.02,
-				"fog": Color(1.0, 0.62, 0.42),
-				"vol": Color(1.0, 0.62, 0.38),
-				"amb": 0.5,
+				"fog": Color(0.95, 0.55, 0.32),
+				"vol": Color(0.9, 0.5, 0.28),
+				"amb": 0.34,
 				"sun_rot": Vector3(-12, -58, 0),
-				"sun_e": 1.55,
-				"sun_col": Color(1.0, 0.52, 0.22),
-				"sun_soft": 0.65,
-				"exposure": 1.02,
-				"sat": 1.22,
+				"sun_e": 1.05,
+				"sun_col": Color(1.0, 0.5, 0.2),
+				"sun_soft": 0.55,
+				"exposure": 0.88,
+				"sat": 1.18,
 				"lamp": 1.5,
 				"stars": 0.0,
 			}
@@ -265,17 +265,17 @@ func _sky_pack(i: int) -> Dictionary:
 				"gbot": Color(0.02, 0.03, 0.08),
 				"ghor": Color(0.08, 0.12, 0.32),
 				"curve": 0.14,
-				"genergy": 0.95,
+				"genergy": 0.82,
 				"sun_disk": 6.0,
 				"sun_curve": 0.2,
 				"fog": Color(0.10, 0.16, 0.38),
 				"vol": Color(0.12, 0.18, 0.40),
-				"amb": 0.28,
+				"amb": 0.2,
 				"sun_rot": Vector3(-22, 140, 0),
-				"sun_e": 0.26,
+				"sun_e": 0.18,
 				"sun_col": Color(0.72, 0.82, 1.0),
 				"sun_soft": 0.15,
-				"exposure": 1.08,
+				"exposure": 0.9,
 				"sat": 1.15,
 				"lamp": 4.2,
 				"stars": 1.0,
@@ -342,16 +342,16 @@ func _make_stars() -> Texture2D:
 func _apply_grade() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	# white 拉高，亮天空不会被 ACES 压成中灰
-	env.tonemap_white = 10.0
+	env.tonemap_white = 6.0
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 1.0
-	env.adjustment_contrast = 1.04
+	env.adjustment_contrast = 1.08
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 700.0
-	env.fog_depth_end = 2800.0
-	env.fog_depth_curve = 1.6
-	env.fog_light_energy = 0.28
+	env.fog_depth_begin = 1600.0
+	env.fog_depth_end = 3600.0
+	env.fog_depth_curve = 1.8
+	env.fog_light_energy = 0.08
 	# 雾不要染天空，否则晴天会变成灰青
 	env.fog_sky_affect = 0.0
 	env.fog_aerial_perspective = 0.0
@@ -380,8 +380,8 @@ func _apply_effects() -> void:
 	env.ssao_light_affect = 0.15
 
 	env.ssil_enabled = ssil
-	env.ssil_radius = 5.0 if ultra else 3.2
-	env.ssil_intensity = 0.85 if ultra else 0.45
+	env.ssil_radius = 3.5 if ultra else 2.4
+	env.ssil_intensity = 0.22 if ultra else 0.12
 	env.ssil_sharpness = 0.98
 	env.ssil_normal_rejection = 1.0
 
@@ -407,12 +407,12 @@ func _apply_effects() -> void:
 
 	env.glow_enabled = glow
 	env.glow_normalized = false
-	env.glow_intensity = 0.65 if ultra else (0.45 if high else 0.22)
-	env.glow_strength = 0.9
-	env.glow_bloom = 0.1 if ultra else 0.05
+	env.glow_intensity = 0.32 if ultra else (0.22 if high else 0.1)
+	env.glow_strength = 0.55
+	env.glow_bloom = 0.04 if ultra else 0.02
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	env.glow_hdr_threshold = 0.9
-	env.glow_hdr_scale = 1.6
+	env.glow_hdr_threshold = 1.25
+	env.glow_hdr_scale = 1.1
 	env.glow_hdr_luminance_cap = 12.0
 	env.set("glow_levels/1", 0.0)
 	env.set("glow_levels/2", 0.15)
@@ -423,11 +423,11 @@ func _apply_effects() -> void:
 	env.set("glow_levels/7", 0.12)
 
 	env.volumetric_fog_enabled = vol
-	env.volumetric_fog_density = 0.0035 if ultra else 0.002
-	env.volumetric_fog_length = 140.0 if ultra else 80.0
-	env.volumetric_fog_anisotropy = 0.62 if tod != 2 else 0.25
+	env.volumetric_fog_density = 0.001 if ultra else 0.0006
+	env.volumetric_fog_length = 64.0 if ultra else 40.0
+	env.volumetric_fog_anisotropy = 0.35 if tod != 2 else 0.1
 	env.volumetric_fog_detail_spread = 1.0
-	env.volumetric_fog_ambient_inject = 0.45
+	env.volumetric_fog_ambient_inject = 0.12
 	env.volumetric_fog_gi_inject = 0.85 if sdfgi else 0.35
 	env.volumetric_fog_emission = Color(0, 0, 0)
 	env.volumetric_fog_sky_affect = 0.0
@@ -479,7 +479,7 @@ func _apply_shadows() -> void:
 		sun.shadow_blur = 0.6
 		RenderingServer.directional_shadow_atlas_set_size(2048, true)
 	sun.shadow_opacity = 0.82
-	sun.light_volumetric_fog_energy = 1.3 if tod == 1 else 0.6
+	sun.light_volumetric_fog_energy = 0.35 if tod == 1 else 0.12
 
 
 func _apply_aa() -> void:
@@ -521,7 +521,7 @@ func _apply_exposure() -> void:
 	# 截图和软件渲染用固定曝光，避免自动曝光还没收敛就把画面压暗
 	var auto := preset <= Preset.HIGH and not shot_mode and not software and tier < 5
 	cam_attr.exposure_sensitivity = 100.0
-	cam_attr.exposure_multiplier = [1.12, 1.05, 1.25][tod]
+	cam_attr.exposure_multiplier = [0.78, 0.82, 0.9][tod]
 	cam_attr.auto_exposure_enabled = auto
 	cam_attr.auto_exposure_scale = 0.5
 	cam_attr.auto_exposure_speed = 1.4

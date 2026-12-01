@@ -1006,6 +1006,9 @@ func _maybe_screenshot() -> void:
 				car.reset_physics_interpolation()
 		if a.begins_with("--yaw="):
 			car.rotation.y = deg_to_rad(float(a.substr(6)))
+	if car.hovering:
+		car.hover_alt = car.global_position.y
+		car.velocity = Vector3.ZERO
 	if "--closecam" in OS.get_cmdline_user_args():
 		if hud:
 			hud.visible = false
