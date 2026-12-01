@@ -4,6 +4,7 @@ extends Node3D
 const TOON := preload("res://shaders/toon.gdshader")
 const TOON_TEX := preload("res://shaders/toon_tex.gdshader")
 const MARBLE := preload("res://shaders/marble.gdshader")
+const LANDMARK := preload("res://shaders/landmark.gdshader")
 
 const CELL := 90.0
 const ROAD := 24.0
@@ -70,7 +71,12 @@ var tree_batch: Dictionary = {}  # 模型名 -> [Transform3D]
 var font_cache: Font
 
 
+var _emit_mats: Array = []
+var _lod_nodes: Array[Node] = []
+
+
 func build() -> void:
+	add_to_group("landmark_host")
 	_init_kenney()
 	_ground()
 	_water()
@@ -92,6 +98,9 @@ func build() -> void:
 	_accent_lights()
 	_flush_batches()
 	_flush_trees()
+	var gfx := get_parent().get_node_or_null("Graphics")
+	if gfx != null:
+		apply_landmark_style(int(gfx.tod), int(gfx.preset))
 
 
 func _init_kenney() -> void:
@@ -816,6 +825,154 @@ func _toon_ify(root: Node) -> void:
 				mi.set_surface_override_material(s, m)
 
 
+## 地标保留 glTF 的金属/粗糙度/自发光，不套卡通。自发光强度跟 T 的昼夜走，
+## 名字以 Detail 开头的网格在「低」画质下隐藏。
+func _remember_emit(mat: StandardMaterial3D) -> void:
+	if mat == null or not mat.emission_enabled:
+		return
+	for e in _emit_mats:
+		if e[0] == mat:
+			return
+	_emit_mats.append([mat, mat.emission_energy_multiplier])
+
+
+func _landmark_mat(src: StandardMaterial3D) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = LANDMARK
+	m.set_shader_parameter("albedo_color", src.albedo_color)
+	m.set_shader_parameter("roughness", src.roughness)
+	m.set_shader_parameter("metallic", src.metallic)
+	var energy := 0.0
+	if src.emission_enabled:
+		energy = src.emission_energy_multiplier
+		m.set_shader_parameter("emission", src.emission)
+	m.set_shader_parameter("emission_energy", energy)
+	return m
+
+
+func _dress_landmark(root: Node) -> void:
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var n: Node = mi
+		while n != null and n != root.get_parent():
+			if str(n.name).begins_with("Detail"):
+				if not _lod_nodes.has(n):
+					_lod_nodes.append(n)
+				break
+			n = n.get_parent()
+		var mesh: Mesh = mi.mesh
+		if mesh == null:
+			continue
+		for s in mesh.get_surface_count():
+			var src = mesh.surface_get_material(s)
+			if src is StandardMaterial3D:
+				mi.set_surface_override_material(s, _landmark_mat(src as StandardMaterial3D))
+
+
+func apply_landmark_style(tod_id: int, preset_id: int) -> void:
+	var mul: float = [0.16, 0.72, 1.45][clampi(int(tod_id), 0, 2)]
+	for e in _emit_mats:
+		var mat: StandardMaterial3D = e[0]
+		if is_instance_valid(mat):
+			mat.emission_energy_multiplier = float(e[1]) * mul
+	var show := int(preset_id) < 3
+	for n in _lod_nodes:
+		if is_instance_valid(n):
+			n.visible = show
+
+
+func _pbr(color: Color, rough: float, metal: float, emission := Color(0, 0, 0), energy := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic = metal
+	if energy > 0.0:
+		m.emission_enabled = true
+		m.emission = emission
+		m.emission_energy_multiplier = energy
+		_remember_emit(m)
+	return m
+
+
+func _deco_box(parent: Node, size: Vector3, pos: Vector3, material: Material, rot_y := 0.0) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = material
+	mi.position = pos
+	mi.rotation.y = rot_y
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+
+func _deco_cyl(parent: Node, r: float, h: float, pos: Vector3, material: Material, rot := Vector3.ZERO, seg := 18) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = h
+	cm.radial_segments = seg
+	mi.mesh = cm
+	mi.material_override = material
+	mi.position = pos
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+
+func _lod_node(node_name: String) -> Node3D:
+	var n := Node3D.new()
+	n.name = node_name
+	add_child(n)
+	_lod_nodes.append(n)
+	return n
+
+
+## 150m 观景塔的线脚、窗带和螺旋灯带。全部无碰撞，车道和坡道形状不动。
+func _dress_skydeck(cx: float, cz: float, helix_r: float, y0: float, y1: float, trunk_base: float, trunk_h: float) -> void:
+	var metal := _pbr(Color("d5dde3"), 0.2, 0.9)
+	var glass_e := _pbr(Color("b7dff2"), 0.06, 0.2, Color("d8f4ff"), 2.2)
+	var warm := _pbr(Color("ffe0b0"), 0.32, 0.0, Color("ffc27a"), 3.0)
+	var lod := _lod_node("DetailSkydeck")
+	for i in 12:
+		var a := TAU * float(i) / 12.0
+		_deco_box(lod, Vector3(0.65, trunk_h - 6.0, 0.65),
+				Vector3(cx + cos(a) * 27.2, trunk_base + trunk_h * 0.5, cz + sin(a) * 27.2), metal)
+	for k in 5:
+		var gy := trunk_base + 12.0 + k * (trunk_h / 6.0)
+		var t := clampf((gy - trunk_base) / trunk_h, 0.0, 1.0)
+		var rad := lerpf(26.8, 23.0, t)
+		for i in 18:
+			var a2 := TAU * float(i) / 18.0
+			_deco_box(lod, Vector3(4.6, 0.42, 0.5),
+					Vector3(cx + cos(a2) * rad, gy, cz + sin(a2) * rad), metal, a2 + PI * 0.5)
+	for level in 5:
+		var wy := 40.0 + level * 20.0
+		var t2 := clampf((wy - trunk_base) / trunk_h, 0.0, 1.0)
+		var wr := lerpf(26.0, 22.0, t2) + 0.7
+		for i in 10:
+			var a3 := TAU * float(i) / 10.0 + 0.15
+			_deco_box(self, Vector3(3.6, 5.0, 0.35),
+					Vector3(cx + cos(a3) * wr, wy, cz + sin(a3) * wr), glass_e, PI * 0.5 - a3)
+	for i in 24:
+		var a4 := TAU * float(i) / 24.0
+		_deco_box(self, Vector3(2.4, 0.22, 0.4),
+				Vector3(cx + cos(a4) * 50.5, y1 + 0.4, cz + sin(a4) * 50.5), warm, a4)
+	for i in 32:
+		var t3 := (float(i) + 0.5) / 32.0
+		var a5 := PI * 1.5 + TAU * t3
+		var py: float = y0 + (y1 - y0) * float(_ease_profile(t3)[0]) + 0.7
+		_deco_box(self, Vector3(1.5, 0.2, 0.36),
+				Vector3(cx + cos(a5) * (helix_r + 7.5), py, cz + sin(a5) * (helix_r + 7.5)), warm, a5)
+	for i in 4:
+		var a6 := TAU * float(i) / 4.0 + PI * 0.25
+		var a7 := a6 + TAU * 0.25
+		var p1 := Vector3(cx + cos(a6) * 30.0, y1 + 9.2, cz + sin(a6) * 30.0)
+		var p2 := Vector3(cx + cos(a7) * 30.0, y1 + 9.2, cz + sin(a7) * 30.0)
+		var mid := (p1 + p2) * 0.5
+		_deco_box(lod, Vector3(0.4, 0.4, p1.distance_to(p2)), mid, metal, atan2(p2.x - p1.x, p2.z - p1.z))
+
+
 ## 坡道纵向渐变：两端斜率为 0（平滑接平桥/台面），中段线性
 func _ease_profile(t: float) -> Array:
 	var sig := 0.1
@@ -920,6 +1077,7 @@ func _skydeck() -> void:
 		_box(Vector3(13.4, 0.7, 2.4), Vector3(cx + cos(a) * 31.0, y1 + 10.0, cz + sin(a) * 31.0), glass, false, a + PI * 0.5)
 	# 螺旋出口接台面的短桥（西侧）
 	_box(Vector3(13.0, 1.2, 14.0), Vector3(cx, y1 - 0.6, cz - 56.0), deck, true)
+	_dress_skydeck(cx, cz, helix_r, y0, y1, trunk_base, trunk_h)
 
 
 func _cathedral() -> void:
@@ -931,7 +1089,7 @@ func _cathedral() -> void:
 	cd.name = "NotreDame"
 	cd.position = Vector3(200.0, 0.2, 210.0)
 	add_child(cd)
-	_toon_ify(cd)
+	_dress_landmark(cd)
 
 	# 石质广场
 	_box(Vector3(170, 0.3, 250), Vector3(200, 0.15, 240), Color("ddd5c2"), false)
@@ -981,7 +1139,7 @@ func _wtc() -> void:
 	wtc.name = "WTC"
 	wtc.position = Vector3(-200.0, 0.0, 260.0)
 	add_child(wtc)
-	_toon_ify(wtc)
+	_dress_landmark(wtc)
 
 	# 整片石质广场（盖住原来的马路格子，免得像一片空地）
 	_box(Vector3(300, 0.34, 238), Vector3(-200, 0.17, 245), Color("c9ccd0"), false)
@@ -1021,7 +1179,7 @@ func _oriental() -> void:
 	tp.name = "OrientalPearl"
 	tp.position = Vector3(45.0, 0.0, 285.0)
 	add_child(tp)
-	_toon_ify(tp)
+	_dress_landmark(tp)
 
 	# 广场
 	_box(Vector3(210, 0.32, 190), Vector3(50, 0.16, 265), Color("d5d2cb"), false)
@@ -1127,6 +1285,50 @@ func _triumph_arch() -> void:
 		lb.position = Vector3(0, apex + attic_h * 0.52, gz + s4 * (depth * 0.5 + 0.1))
 		lb.rotation.y = 0.0 if s4 > 0.0 else PI
 		add_child(lb)
+	# 题字石框（无碰撞）
+	var frame_y := apex + attic_h * 0.52
+	var frame_w := 16.0
+	var frame_h := 3.4
+	for f5 in [-1.0, 1.0]:
+		var zf: float = gz + float(f5) * (depth * 0.5 + 0.42)
+		_mbox(Vector3(frame_w, 0.28, 0.32), Vector3(0, frame_y + frame_h * 0.5, zf), Basis(), false)
+		_mbox(Vector3(frame_w, 0.28, 0.32), Vector3(0, frame_y - frame_h * 0.5, zf), Basis(), false)
+		_mbox(Vector3(0.28, frame_h, 0.32), Vector3(-frame_w * 0.5, frame_y, zf), Basis(), false)
+		_mbox(Vector3(0.28, frame_h, 0.32), Vector3(frame_w * 0.5, frame_y, zf), Basis(), false)
+	# 拱腹一道内唇线脚，贴在券石内侧，不缩进 26m 门洞的碰撞
+	var lip_r := clear + 0.55
+	var lip_n := 14
+	var lip_len := PI * lip_r / float(lip_n) * 1.05
+	for i2 in lip_n:
+		var a2 := PI * float(i2) / float(lip_n) + PI * 0.5 / float(lip_n)
+		_mbox(Vector3(lip_len, 0.62, depth - 1.4),
+				Vector3(cos(a2) * lip_r, spring + sin(a2) * lip_r, gz),
+				Basis(Vector3.BACK, a2 + PI * 0.5), false)
+	# 檐口圆珠
+	for i3 in range(0, dent, 2):
+		var dx3 := -total_w * 0.5 + 0.8 + i3 * 1.6
+		_sphere(0.32, Vector3(dx3, apex + 2.25, gz + depth * 0.5 + 1.05), Color("f4ecdc"))
+		_sphere(0.32, Vector3(dx3, apex + 2.25, gz - depth * 0.5 - 1.05), Color("f4ecdc"))
+	# 墩柱圆雕与拱心石圆花（低画质隐藏）；洗墙灯常开，跟昼夜走
+	var bronze := _pbr(Color("c4a36a"), 0.28, 0.92)
+	var wash := _pbr(Color("3a2c1c"), 0.45, 0.0, Color("ffc98a"), 2.6)
+	var lod := _lod_node("DetailArch")
+	for s6 in [-1.0, 1.0]:
+		for f6 in [-1.0, 1.0]:
+			var face_z: float = gz + float(f6) * (depth * 0.5 + 0.78)
+			for hy in [7.4, 14.8]:
+				_deco_cyl(lod, 1.5, 0.38, Vector3(s6 * px, hy, face_z), bronze, Vector3(PI * 0.5, 0, 0))
+				_deco_cyl(lod, 0.48, 0.52, Vector3(s6 * px, hy, face_z + f6 * 0.08), bronze, Vector3(PI * 0.5, 0, 0), 10)
+	_deco_cyl(lod, 1.2, 0.46, Vector3(0, spring + clear + 0.7, gz + depth * 0.5 + 0.72), bronze, Vector3(PI * 0.5, 0, 0))
+	_deco_cyl(lod, 1.2, 0.46, Vector3(0, spring + clear + 0.7, gz - depth * 0.5 - 0.72), bronze, Vector3(PI * 0.5, 0, 0))
+	for s7 in [-1.0, 1.0]:
+		for f7 in [-1.0, 1.0]:
+			_deco_box(self, Vector3(4.6, 0.26, 0.34),
+					Vector3(s7 * px, 1.4, gz + f7 * (depth * 0.5 + 0.66)), wash)
+	_deco_box(self, Vector3(total_w - 8.0, 0.2, 0.26),
+			Vector3(0, apex + 1.42, gz + depth * 0.5 + 0.58), wash)
+	_deco_box(self, Vector3(total_w - 8.0, 0.2, 0.26),
+			Vector3(0, apex + 1.42, gz - depth * 0.5 - 0.58), wash)
 
 
 ## 大理石方盒：进独立批次（三平面石材贴图），可带旋转（拱券用）

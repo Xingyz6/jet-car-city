@@ -9,7 +9,7 @@ import bpy
 import math
 import os
 
-ROOT = os.path.expanduser("~/游戏/jet-car-city")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets/wtc.glb")
 PREVIEW = os.path.join(ROOT, "shots/wtc_preview.png")
 
@@ -23,13 +23,16 @@ def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def mat(name, color, rough=0.5, metal=0.0):
+def mat(name, color, rough=0.5, metal=0.0, emission=None, strength=0.0):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes.get("Principled BSDF")
     b.inputs["Base Color"].default_value = (*color, 1.0)
     b.inputs["Roughness"].default_value = rough
     b.inputs["Metallic"].default_value = metal
+    if emission is not None:
+        b.inputs["Emission Color"].default_value = (*emission, 1.0)
+        b.inputs["Emission Strength"].default_value = strength
     return m
 
 
@@ -65,16 +68,24 @@ def sphere(name, r, loc, material=None):
 
 
 clear()
-ALUM = mat("Alum", (0.74, 0.75, 0.77), rough=0.35, metal=0.55)
-ALUM_D = mat("AlumDark", (0.55, 0.57, 0.60), rough=0.4, metal=0.5)
-GLASS = mat("Glass", (0.22, 0.27, 0.32), rough=0.25)
-GLASS_L = mat("GlassLight", (0.42, 0.50, 0.56), rough=0.2)
-CONC = mat("Concrete", (0.62, 0.62, 0.60), rough=0.8)
-LOBBY = mat("Lobby", (0.16, 0.18, 0.21), rough=0.3)
-STEEL = mat("Steel", (0.58, 0.58, 0.56), rough=0.4, metal=0.6)
-BRONZE = mat("Bronze", (0.38, 0.30, 0.18), rough=0.45, metal=0.6)
+ALUM = mat("Alum", (0.80, 0.81, 0.82), rough=0.18, metal=0.94)
+ALUM_D = mat("AlumDark", (0.42, 0.44, 0.48), rough=0.26, metal=0.88)
+GLASS = mat("Glass", (0.14, 0.18, 0.24), rough=0.05, metal=0.14,
+            emission=(1.0, 0.80, 0.52), strength=2.4)
+GLASS_L = mat("GlassLight", (0.55, 0.70, 0.82), rough=0.06, metal=0.1,
+              emission=(0.7, 0.86, 1.0), strength=1.6)
+CONC = mat("Concrete", (0.56, 0.56, 0.54), rough=0.84)
+LOBBY = mat("Lobby", (0.08, 0.10, 0.13), rough=0.1, metal=0.04,
+            emission=(1.0, 0.84, 0.58), strength=1.8)
+STEEL = mat("Steel", (0.66, 0.67, 0.68), rough=0.22, metal=0.9)
+BRONZE = mat("Bronze", (0.66, 0.44, 0.22), rough=0.26, metal=0.94)
+CROWN = mat("Crown", (1.0, 0.86, 0.6), rough=0.22,
+            emission=(1.0, 0.72, 0.36), strength=4.8)
+BEACON = mat("Beacon", (1.0, 0.16, 0.06), rough=0.3,
+             emission=(1.0, 0.08, 0.03), strength=8.0)
 
 P = []
+D = []
 
 
 def tower(cx, name, with_antenna):
@@ -114,14 +125,36 @@ def tower(cx, name, with_antenna):
                 P.append(box(f"{name}_lb{f}_{i}", (1.2, 1.4, 11.0), (cx + SIDE * 0.5 + 0.3, off, 5.5), ALUM_D))
             else:
                 P.append(box(f"{name}_lb{f}_{i}", (1.2, 1.4, 11.0), (cx - SIDE * 0.5 - 0.3, off, 5.5), ALUM_D))
-    # 顶部机械层 + 女儿墙
+    # 顶部机械层 + 女儿墙 + 夜景冠灯
     P.append(box(f"{name}_mech", (SIDE + 1.4, SIDE + 1.4, 9.0), (cx, 0, ROOF - 4.5), ALUM_D))
     P.append(box(f"{name}_mech_louv", (SIDE + 1.0, SIDE + 1.0, 2.2), (cx, 0, ROOF - 1.0), STEEL))
+    for face, loc, size in (
+        (0, (cx, SIDE * 0.5 + 0.35, ROOF - 6.2), (SIDE - 2.0, 0.45, 1.3)),
+        (1, (cx, -SIDE * 0.5 - 0.35, ROOF - 6.2), (SIDE - 2.0, 0.45, 1.3)),
+        (2, (cx + SIDE * 0.5 + 0.35, 0, ROOF - 6.2), (0.45, SIDE - 2.0, 1.3)),
+        (3, (cx - SIDE * 0.5 - 0.35, 0, ROOF - 6.2), (0.45, SIDE - 2.0, 1.3)),
+    ):
+        P.append(box(f"{name}_crown_{face}", size, loc, CROWN))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            P.append(box(f"{name}_beacon_{sx}_{sy}", (1.6, 1.6, 1.4),
+                         (cx + sx * (SIDE * 0.5 - 1.6), sy * (SIDE * 0.5 - 1.6), ROOF + 1.5), BEACON))
+    # 楼层腰线：和竖向铝条一起读成窗格。低画质整组隐藏。
+    z = 20.0
+    bi = 0
+    while z < ROOF - 16.0:
+        D.append(box(f"{name}_bandY_{bi}", (SIDE + 0.3, 0.55, 1.05), (cx, SIDE * 0.5 + 0.22, z), ALUM))
+        D.append(box(f"{name}_bandY2_{bi}", (SIDE + 0.3, 0.55, 1.05), (cx, -SIDE * 0.5 - 0.22, z), ALUM))
+        D.append(box(f"{name}_bandX_{bi}", (0.55, SIDE + 0.3, 1.05), (cx + SIDE * 0.5 + 0.22, 0, z), ALUM))
+        D.append(box(f"{name}_bandX2_{bi}", (0.55, SIDE + 0.3, 1.05), (cx - SIDE * 0.5 - 0.22, 0, z), ALUM))
+        z += 14.8
+        bi += 1
     # 天线（只在北塔）
     if with_antenna:
         P.append(cyl(f"{name}_ant_base", 3.0, 10.0, (cx, 0, ROOF + 5.0), STEEL, verts=12, r2=2.0))
         P.append(cyl(f"{name}_ant", 1.8, 88.0, (cx, 0, ROOF + 54.0), STEEL, verts=12, r2=0.5))
         P.append(cyl(f"{name}_ant2", 0.5, 8.0, (cx, 0, ROOF + 102.0), STEEL, verts=8, r2=0.25))
+        P.append(sphere(f"{name}_ant_beacon", 1.6, (cx, 0, ROOF + 108.0), BEACON))
         for k in range(4):
             P.append(box(f"{name}_ant_ring_{k}", (5.0 - k * 0.8, 5.0 - k * 0.8, 0.8),
                          (cx, 0, ROOF + 18.0 + k * 22.0), ALUM_D))
@@ -142,18 +175,29 @@ P.append(sphere("sphere", 4.6, (0, 18.0, 8.8), BRONZE))
 
 # 塔脚下不放假楼，保持开阔
 
-# 合并
-for o in bpy.data.objects:
-    o.select_set(True)
-bpy.context.view_layer.objects.active = P[0]
-bpy.ops.object.join()
-bpy.context.object.name = "WTC"
+def _join(objs, name):
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    obj = bpy.context.object
+    obj.name = name
+    return obj
+
+
+core = _join(P, "Core")
+detail = _join(D, "Detail")
+print("TRIS core", sum(max(len(p.vertices) - 2, 0) for p in core.data.polygons),
+      "detail", sum(max(len(p.vertices) - 2, 0) for p in detail.data.polygons))
 bpy.ops.object.select_all(action='DESELECT')
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB',
                           export_apply=True, export_yup=True, use_selection=False)
 print("EXPORTED", OUT, os.path.getsize(OUT))
+if os.environ.get("SKIP_PREVIEW") == "1":
+    raise SystemExit(0)
 
 # 预览
 scene = bpy.context.scene
