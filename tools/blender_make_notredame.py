@@ -16,7 +16,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets/notredame.glb")
 PREVIEW = os.path.join(ROOT, "shots/nd_preview.png")
-TILE = 2.4
+TILE = 9.0
 
 P = []
 D = []
@@ -37,27 +37,25 @@ def _img(name, rgba):
 def make_ashlar():
     """暖米白石灰岩：错缝砌块 + 砂浆沟 + 底部积灰。法线把灰缝压进去。"""
     h = w = 512
-    ch, sw = 86, 168
+    # 一块石头大约 1.6m 高、3.2m 宽，远看是砌缝而不是噪点
+    ch, sw = 170, 256
     yy, xx = np.mgrid[0:h, 0:w]
     row = yy // ch
     cy = yy % ch
     shift = np.where(row % 2 == 1, sw // 2, 0)
     cx = (xx + shift) % sw
-    mortar = (cy < 5) | (cy > ch - 5) | (cx < 4) | (cx > sw - 4)
+    mortar = (cy < 7) | (cy > ch - 7) | (cx < 6) | (cx > sw - 6)
     rng = np.random.default_rng(11)
     noise = rng.random((h, w)).astype(np.float32)
-    stone_id = (row * 17 + (xx + shift) // sw) % 9
-    tint = 0.90 + (stone_id.astype(np.float32) - 4.0) * 0.012
-    v = tint + 0.035 * np.sin(xx * 0.05) + 0.02 * np.sin(yy * 0.08)
-    v = v + (noise - 0.5) * 0.05
-    v = v - 0.07 * (cy.astype(np.float32) / ch)
-    # 偶发风化斑
-    stain = rng.random((h, w)) > 0.985
-    v = np.where(stain, v * 0.78, v)
+    stone_id = ((row * 13 + (xx + shift) // sw) % 7).astype(np.float32)
+    tint = 0.93 + (stone_id - 3.0) * 0.035
+    v = tint + (noise - 0.5) * 0.04
+    v = v - 0.04 * (cy.astype(np.float32) / ch)
     col = np.zeros((h, w, 4), np.float32)
-    col[..., 0] = np.where(mortar, 0.46, np.clip(v, 0.0, 1.0))
-    col[..., 1] = np.where(mortar, 0.40, np.clip(v * 0.91, 0.0, 1.0))
-    col[..., 2] = np.where(mortar, 0.32, np.clip(v * 0.74, 0.0, 1.0))
+    # 暖石灰岩，只略偏灰，灰缝明显但不多
+    col[..., 0] = np.where(mortar, 0.55, np.clip(v * 0.98, 0.0, 1.0))
+    col[..., 1] = np.where(mortar, 0.50, np.clip(v * 0.92, 0.0, 1.0))
+    col[..., 2] = np.where(mortar, 0.42, np.clip(v * 0.80, 0.0, 1.0))
     col[..., 3] = 1.0
     height = np.where(mortar, 0.0, 1.0).astype(np.float32)
     # 石面略拱，灰缝是槽
@@ -95,7 +93,7 @@ def stone_material(name, alb, nrm, rough=0.78):
     except Exception:
         pass
     nm = nt.nodes.new("ShaderNodeNormalMap")
-    nm.inputs["Strength"].default_value = 0.85
+    nm.inputs["Strength"].default_value = 0.35
     nt.links.new(tn.outputs["Color"], nm.inputs["Color"])
     nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
     return m
@@ -293,11 +291,14 @@ def arch_side(name, cy, span, z0, x0, x1, sec_n, material, n=8, height=None):
 
 def portal(name, cx, span, apex, material, dark, glow, n_orders=4):
     """多层退进的尖券门：外圈最大最靠前，内圈收进，门楣和门缝透光。"""
-    z0 = 0.7
+    z0 = 0.6
+    # 门洞整段退进墙里，白天也是一个深洞
+    box(f"{name}_void", (span * 0.78, 3.2, apex * 0.96),
+        (cx, -1.7, apex * 0.46), VOID)
     for k in range(n_orders):
-        arch(f"{name}_ord_{k}", cx, span + (n_orders - 1 - k) * 0.55,
-             z0, 0.62 - k * 0.32, 0.22 - k * 0.32,
-             0.48, material, n=14, height=apex - k * 0.35)
+        arch(f"{name}_ord_{k}", cx, span + (n_orders - 1 - k) * 0.7,
+             z0, 1.55 - k * 0.28, 0.85 - k * 0.28,
+             0.62, material, n=14, height=apex - k * 0.25)
     # 门楣（尖拱填板）
     tymp_h = apex * 0.72
     pts = pointed_pts(span * 0.78, apex * 0.42, 8, height=tymp_h)
@@ -460,7 +461,8 @@ STONE = stone_material("Stone", ALB, NRM, 0.8)
 STONE_D = stone_material("StoneDark", ALB, NRM, 0.86)
 ROOF = mat("Roof", (0.16, 0.18, 0.21), rough=0.38, metal=0.62)
 LEAD = mat("Lead", (0.22, 0.24, 0.27), rough=0.32, metal=0.7)
-DARK = mat("Door", (0.18, 0.13, 0.10), rough=0.7)
+DARK = mat("Door", (0.12, 0.09, 0.07), rough=0.72)
+VOID = mat("Void", (0.04, 0.035, 0.03), rough=0.9)
 GLOW = mat("PortalGlow", (1.0, 0.72, 0.38), rough=0.4,
            emission=(1.0, 0.62, 0.28), strength=4.0)
 GLASSES = [
@@ -473,65 +475,76 @@ GLASS_B = GLASSES[1]
 GOLD = mat("Gold", (0.95, 0.74, 0.28), rough=0.22, metal=1.0,
            emission=(1.0, 0.7, 0.25), strength=1.2)
 
-# 基座台阶（视觉，碰撞仍从地面算）
-box("plinth", (44.0, 12.0, 1.15), (0, -5.2, 0.58), STONE_D, bevel=0.08)
+# 基座台阶（视觉，碰撞仍从地面算），底层用更深的石色
+box("plinth", (44.5, 13.0, 1.35), (0, -4.6, 0.68), STONE_D, bevel=0.1)
+box("plinth2", (42.2, 11.2, 0.7), (0, -4.2, 1.55), STONE, bevel=0.06)
 
 # ---------------- 西立面主体 ----------------
-# 整片屏墙，到柱廊下沿。塔楼从这里继续往上。
-box("facade", (41.0, 8.6, 45.5), (0, -4.5, 23.4), STONE, bevel=0.18)
-# 分层线脚
-for z, h, d in ((18.6, 0.55, 9.4), (27.2, 0.7, 9.6), (39.6, 0.85, 9.8)):
-    box(f"cornice_{int(z)}", (42.4, d, h), (0, -4.2, z), STONE_D, bevel=0.12)
+# 屏墙只到柱廊下方，柱廊本身镂空，能看到后面的天和屋顶
+box("facade", (41.0, 8.4, 38.6), (0, -4.4, 20.0), STONE, bevel=0.14)
+# 层间横带挑出约 1.6m
+for z, h in ((19.6, 1.05), (27.6, 1.15), (39.4, 1.35)):
+    box(f"cornice_{int(z)}", (43.6, 2.2, h), (0, 1.15, z), STONE_D, bevel=0.16)
 
 # 三座门
 portal("door_c", 0.0, 9.0, 19.2, STONE, DARK, GLOW, n_orders=5)
 portal("door_l", -13.6, 6.0, 14.2, STONE, DARK, GLOW, n_orders=4)
 portal("door_r", 13.6, 6.0, 14.2, STONE, DARK, GLOW, n_orders=4)
 
-# 国王廊：通长台座 + 壁龛框在主体，雕像进 Detail
-box("kings_shelf", (40.0, 1.6, 0.7), (0, 0.35, 20.2), STONE_D, bevel=0.06)
-for i in range(28):
-    x = -18.2 + i * 1.35
-    arch(f"niche_{i}", x, 0.85, 20.7, 0.55, 0.15, 0.22, STONE, n=6)
-    # 雕像
-    box(f"king_{i}", (0.38, 0.32, 1.35), (x, 0.72, 22.0), STONE, bevel=0.06, detail=True)
-    cyl(f"kingh_{i}", 0.18, 0.36, (x, 0.78, 22.85), STONE, verts=8, detail=True)
+# 国王廊：挑出的台座，龛后是深槽
+box("kings_shelf", (40.6, 2.4, 0.85), (0, 1.05, 20.55), STONE_D, bevel=0.08)
+for i in range(26):
+    x = -17.2 + i * 1.38
+    box(f"niche_void_{i}", (0.7, 0.7, 2.3), (x, 0.15, 22.3), VOID)
+    arch(f"niche_{i}", x, 1.05, 21.15, 1.25, 0.55, 0.28, STONE, n=6, height=24.3)
+    box(f"king_{i}", (0.42, 0.36, 1.7), (x, 0.85, 22.15), STONE, bevel=0.05, detail=True)
+    cyl(f"kingh_{i}", 0.2, 0.4, (x, 0.95, 23.15), STONE, verts=8, detail=True)
 
-# 中层：大玫瑰 + 两侧双尖券
-rose("wrose", 0, 0.45, 33.4, 5.6, "y", GLASSES, STONE, spokes=16)
+# 中层：大玫瑰 + 两侧双尖券，玻璃退在墙里
+box("rose_void", (10.2, 1.4, 10.2), (0, -0.4, 33.4), VOID)
+rose("wrose", 0, 0.85, 33.4, 5.5, "y", GLASSES, STONE, spokes=16)
 for s in (-1, 1):
     for k in (0, 1):
-        cx = s * (13.4 + (k - 0.5) * 2.3)
-        arch(f"lancet_{s}_{k}", cx, 1.7, 28.4, 0.5, 0.12, 0.34, STONE, n=8)
-        box(f"lancet_g_{s}_{k}", (1.15, 0.08, 4.6), (cx, -0.15, 30.6), GLASS_B)
+        cx = s * (13.5 + (k - 0.5) * 2.15)
+        box(f"lancet_void_{s}_{k}", (1.15, 1.2, 6.4), (cx, -0.5, 31.2), VOID)
+        arch(f"lancet_{s}_{k}", cx, 1.55, 28.2, 1.15, 0.35, 0.4, STONE, n=8, height=35.2)
+        box(f"lancet_g_{s}_{k}", (0.95, 0.08, 5.6), (cx, -0.15, 31.0), GLASS_B)
 
-# 上层镂空尖券柱廊
-for i in range(17):
-    x = -16.2 + i * 2.02
-    arch(f"gal_{i}", x, 1.45, 41.3, 0.7, 0.15, 0.3, STONE, n=7)
-    if i < 16:
-        box(f"gal_col_{i}", (0.42, 0.7, 3.6), (-15.2 + i * 2.02, 0.15, 42.6), STONE, bevel=0.05)
-# 柱廊背后留空，只压一条深色过梁，让尖券读成镂空
-box("gal_lintel", (36.0, 0.4, 0.45), (0, -0.3, 45.6), STONE_D, bevel=0.05)
+# 上层镂空尖券柱廊：背后没有墙
+for i in range(15):
+    x = -14.7 + i * 2.1
+    arch(f"gal_{i}", x, 1.7, 41.15, 1.35, 0.35, 0.42, STONE, n=8, height=45.6)
+    box(f"gal_col_{i}", (0.55, 0.85, 4.6), (x - 1.05, 0.85, 42.9), STONE, bevel=0.06)
+box("gal_col_last", (0.55, 0.85, 4.6), (14.7 + 1.05, 0.85, 42.9), STONE, bevel=0.06)
+box("gal_floor", (34.0, 1.5, 0.45), (0, 0.7, 40.5), STONE_D, bevel=0.05)
+box("gal_lintel", (34.5, 1.6, 0.7), (0, 0.85, 46.15), STONE_D, bevel=0.08)
 
 # ---------------- 双塔 ----------------
 for s in (-1, 1):
     tx = s * 13.7
-    box(f"tower_{s}", (13.6, 13.2, 23.5), (tx, -5.6, 57.2), STONE, bevel=0.16)
-    # 西立面两孔尖券，玻璃退后，夜里透光
+    box(f"tower_{s}", (12.2, 12.0, 25.0), (tx, -5.8, 57.6), STONE, bevel=0.12)
+    # 四角壁柱，把塔身从方块里分出来
+    for dx in (-1, 1):
+        for dy in (-1, 1):
+            box(f"tcorner_{s}_{dx}_{dy}", (1.7, 1.7, 26.2),
+                (tx + dx * 6.15, -5.8 + dy * 6.0, 58.0), STONE_D, bevel=0.08)
+    # 西立面两扇细高尖券窗
     for k in (-1, 1):
-        arch(f"bellf_{s}_{k}", tx + k * 2.5, 3.2, 50.5, 1.05, 0.25, 0.48, STONE, n=8)
-        box(f"bellg_{s}_{k}", (2.2, 0.12, 6.5), (tx + k * 2.5, -0.2, 53.2), GLASS_B)
-    # 外侧尖券（3/4 视角看得到）
-    arch_side(f"bellx_{s}", -5.6, 3.2, 50.2,
-              tx + s * 7.05, tx + s * 6.35, 0.46, STONE, n=8)
-    box(f"bellgx_{s}", (0.12, 2.2, 6.4), (tx + s * 6.7, -5.6, 53.0), GLASS_B)
-    # 平顶与栏杆
-    box(f"troof_{s}", (14.2, 13.8, 0.7), (tx, -5.6, 69.0), STONE_D, bevel=0.08)
-    for i in range(10):
-        box(f"bal_{s}_{i}", (0.28, 0.28, 1.15),
-            (tx - 6.2 + i * 1.38, 0.85, 69.7), STONE, detail=True)
-    box(f"rail_{s}", (13.2, 0.18, 0.28), (tx, 0.85, 70.15), STONE, detail=True)
+        wx = tx + k * 2.35
+        box(f"bvoid_{s}_{k}", (1.35, 2.2, 13.5), (wx, -0.6, 57.2), VOID)
+        arch(f"bellf_{s}_{k}", wx, 1.7, 50.2, 1.45, 0.45, 0.5, STONE, n=10, height=66.2)
+        box(f"bellg_{s}_{k}", (0.85, 0.1, 11.5), (wx, -0.2, 56.2), GLASS_B)
+    box(f"mull_{s}", (0.45, 1.3, 14.5), (tx, 0.55, 57.0), STONE, bevel=0.04)
+    # 外侧同样一扇高窗
+    box(f"bvoidx_{s}", (1.8, 1.35, 13.2), (tx + s * 6.3, -5.8, 57.0), VOID)
+    arch_side(f"bellx_{s}", -5.8, 1.7, 50.2, tx + s * 7.3, tx + s * 6.2, 0.48, STONE, n=8, height=65.5)
+    box(f"bellgx_{s}", (0.1, 0.9, 11.2), (tx + s * 6.55, -5.8, 56.0), GLASS_B)
+    # 平顶、女儿墙和栏杆
+    box(f"troof_{s}", (14.6, 14.2, 0.8), (tx, -5.8, 70.2), STONE_D, bevel=0.08)
+    box(f"parapet_{s}", (13.4, 0.45, 1.35), (tx, 1.15, 71.1), STONE, bevel=0.05)
+    for i in range(8):
+        box(f"bal_{s}_{i}", (0.32, 0.32, 1.25),
+            (tx - 5.6 + i * 1.6, 1.35, 71.7), STONE, detail=True)
 
 # ---------------- 中殿 / 侧廊 / 屋顶 ----------------
 # 中殿高墙
@@ -559,13 +572,15 @@ for s in (-1, 1):
 for i, y in enumerate(range(-18, -73, -7)):
     y = float(y)
     for s in (-1, 1):
-        arch_side(f"clere_{i}_{s}", y, 2.3, 22.6,
-                  s * 8.55, s * 8.05, 0.38, STONE, n=7)
-        box(f"clereg_{i}_{s}", (0.1, 1.5, 5.0), (s * 8.7, y, 25.0), GLASS_B)
-        fly(f"fly_{i}_{s}", y, s * 18.2, 14.5, s * 8.4, 29.5, STONE)
-        pinnacle(f"pin_{i}_{s}", s * 18.4, y, 14.0, 6.5, 0.7, STONE, detail=True)
-        # 侧廊尖窗
-        box(f"aislew_{i}_{s}", (0.1, 1.3, 3.4), (s * 15.6, y, 8.5), GLASS_B)
+        box(f"clere_void_{i}_{s}", (1.1, 1.6, 6.2), (s * 8.3, y, 25.4), VOID)
+        arch_side(f"clere_{i}_{s}", y, 2.2, 22.4,
+                  s * 9.15, s * 8.15, 0.5, STONE, n=8, height=29.6)
+        box(f"clereg_{i}_{s}", (0.12, 1.35, 5.4), (s * 8.85, y, 25.2), GLASS_B)
+        fly(f"fly1_{i}_{s}", y, s * 19.4, 10.5, s * 9.0, 20.5, STONE_D)
+        fly(f"fly2_{i}_{s}", y, s * 19.4, 17.5, s * 8.5, 31.0, STONE_D)
+        pinnacle(f"pin_{i}_{s}", s * 19.5, y, 12.5, 9.5, 0.95, STONE, detail=False)
+        box(f"aisle_void_{i}_{s}", (0.8, 1.4, 4.2), (s * 15.5, y, 7.6), VOID)
+        box(f"aislew_{i}_{s}", (0.1, 1.15, 3.6), (s * 15.85, y, 7.4), GLASS_B)
 
 # ---------------- 耳堂 ----------------
 box("transept", (48.0, 18.0, 32.0), (0, -85.0, 16.2), STONE, bevel=0.12)

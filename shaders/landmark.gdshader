@@ -15,10 +15,18 @@ uniform bool use_normal_tex = false;
 uniform float normal_depth : hint_range(0.0, 2.0) = 0.9;
 global uniform float tod_lamp;
 
+varying float h01;
+
+void vertex() {
+	h01 = clamp(VERTEX.y / 62.0, 0.0, 1.0);
+}
+
 void fragment() {
 	vec3 alb = albedo_color.rgb;
 	if (use_albedo_tex) {
 		alb *= texture(albedo_tex, UV).rgb;
+		// 墙根更深、整体偏灰，侧光才压得住高光
+		alb *= mix(0.82, 1.0, smoothstep(0.0, 0.55, h01));
 	}
 	ALBEDO = alb;
 	ROUGHNESS = roughness;
@@ -34,7 +42,7 @@ void fragment() {
 void light() {
 	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 	// 石材补一点向阳色，免得北立面只剩天光蓝；金属少补，对比还在。
-	float fill = mix(0.26, 0.04, metallic);
+	float fill = mix(0.05, 0.02, metallic);
 	float wrapped = clamp(ndl * (1.0 - fill) + fill, 0.0, 1.0);
 	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * wrapped;
 

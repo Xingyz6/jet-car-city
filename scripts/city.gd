@@ -659,7 +659,7 @@ const INSCRIPTION := preload("res://assets/tex/fanhuashijie.png")
 func _inscription(pos: Vector3, yaw: float) -> void:
 	var mi := MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2(14.4, 3.6)
+	q.size = Vector2(11.2, 2.55)
 	mi.mesh = q
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = INSCRIPTION
@@ -1311,13 +1311,15 @@ func _triumph_arch() -> void:
 			_mbox(Vector3(2.6, 1.4, 2.6),
 					Vector3(s3 * (total_w * 0.5 - 2.4), attic_top + 0.7, gz + f3 * (depth * 0.5 - 1.8)),
 					Basis(), false)
-	# 题字贴图：Label3D 会把「华」的上半裁掉，看起来像「化」
-	_inscription(Vector3(0, apex + attic_h * 0.52, gz + depth * 0.5 + 0.15), 0.0)
-	_inscription(Vector3(0, apex + attic_h * 0.52, gz - depth * 0.5 - 0.15), PI)
-	# 题字石框（无碰撞）
-	var frame_y := apex + attic_h * 0.52
-	var frame_w := 16.0
-	var frame_h := 3.4
+	# 题字夹在上下檐口之间，并探出檐口，避免「华」的上半被石梁挡住
+	var text_y := apex + 2.55
+	var text_z := depth * 0.5 + 1.15
+	_inscription(Vector3(0, text_y, gz + text_z), 0.0)
+	_inscription(Vector3(0, text_y, gz - text_z), PI)
+	# 题字石框（无碰撞），框在字的外面
+	var frame_y := text_y
+	var frame_w := 12.4
+	var frame_h := 3.15
 	for f5 in [-1.0, 1.0]:
 		var zf: float = gz + float(f5) * (depth * 0.5 + 0.42)
 		_mbox(Vector3(frame_w, 0.28, 0.32), Vector3(0, frame_y + frame_h * 0.5, zf), Basis(), false)
