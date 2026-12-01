@@ -21,9 +21,9 @@ var free_look := false
 
 func _ready() -> void:
 	cam = Camera3D.new()
-	cam.fov = 70.0
+	cam.fov = 68.0
 	cam.near = 0.06
-	cam.far = 1500.0
+	cam.far = 2400.0
 	add_child(cam)
 
 
@@ -123,4 +123,4 @@ func _process(delta: float) -> void:
 		cam.rotate_object_local(Vector3.UP, look_yaw)
 	if absf(look_pitch) > 0.0001:
 		cam.rotate_object_local(Vector3.RIGHT, look_pitch)
-	cam.fov = lerpf(cam.fov, 70.0 + ratio * 8.0, clampf(delta * 3.0, 0.0, 1.0))
+	cam.fov = lerpf(cam.fov, 68.0 + ratio * 14.0, clampf(delta * 3.0, 0.0, 1.0))

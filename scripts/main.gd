@@ -5,6 +5,8 @@ var car: CharacterBody3D
 var cam_rig: Node3D
 var hud: CanvasLayer
 var city: Node3D
+var graphics: Node
+var trial: Node
 
 
 func _ready() -> void:
@@ -21,13 +23,18 @@ func _ready() -> void:
 	_spawn_car()
 	_setup_camera()
 	_setup_hud()
+	_setup_trial()
 	# --clean：隐藏车模型和 HUD，用来拍干净的宣传图
 	if "--clean" in OS.get_cmdline_user_args():
 		if car.model != null:
 			car.model.visible = false
 		if hud != null:
 			hud.visible = false
-	await _warmup()
+	var quick_test := "--trial-test" in OS.get_cmdline_user_args() or "--lane-test" in OS.get_cmdline_user_args()
+	if quick_test:
+		await get_tree().process_frame
+	else:
+		await _warmup()
 	if "--autotest" in OS.get_cmdline_user_args():
 		await _autotest()
 	if "--cathedral-info" in OS.get_cmdline_user_args():
@@ -72,75 +79,27 @@ func _ready() -> void:
 		await _jitter()
 	if "--demo-drive" in OS.get_cmdline_user_args():
 		await _demo_drive()
+	if "--trial-test" in OS.get_cmdline_user_args():
+		trial.self_test()
+		get_tree().quit()
+		return
+	if "--lane-test" in OS.get_cmdline_user_args():
+		_lane_test()
+		return
 	_maybe_screenshot()
 
 
 func _setup_environment() -> void:
-	if "--taaoff" in OS.get_cmdline_user_args():
-		get_viewport().use_taa = false
-		get_viewport().msaa_3d = Viewport.MSAA_2X
-	elif "--msaa4" in OS.get_cmdline_user_args():
-		get_viewport().use_taa = false
-		get_viewport().msaa_3d = Viewport.MSAA_4X
-	if "--mailbox" in OS.get_cmdline_user_args():
-		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_MAILBOX)
-		print("VSYNC mailbox")
-	if "--noshadow" in OS.get_cmdline_user_args():
-		for l in find_children("*", "DirectionalLight3D", true, false):
-			(l as DirectionalLight3D).shadow_enabled = false
-		print("SHADOW off")
-	if "--notaa" in OS.get_cmdline_user_args():
-		get_viewport().use_taa = false
-		get_viewport().msaa_3d = Viewport.MSAA_2X
-	elif "--lowq" in OS.get_cmdline_user_args():
-		get_viewport().use_taa = false
-		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-	else:
-		# 用 MSAA 4x 而不是 TAA：TAA 有历史重投影，高速移动时细杆/楼边会爬行闪烁
-		get_viewport().use_taa = false
-		get_viewport().msaa_3d = Viewport.MSAA_4X
-		get_viewport().scaling_3d_scale = 1.0
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color("62b8ea")
-	sm.sky_horizon_color = Color("dcf1fb")
-	sm.ground_bottom_color = Color("e6eef0")
-	sm.ground_horizon_color = Color("dcf1fb")
-	sm.sun_angle_max = 25.0
-	sm.sun_curve = 0.14
-	sky.sky_material = sm
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 1.0
-	env.ambient_light_energy = 0.58
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	env.glow_enabled = false
-	env.ssao_enabled = false
-	# 远处空气透视：城市边缘化进天色，飞高时更有纵深
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 520.0
-	env.fog_depth_end = 2400.0
-	env.fog_depth_curve = 1.5
-	env.fog_light_color = Color("dcf1fb")
-	env.fog_light_energy = 1.0
-	env.fog_sky_affect = 0.0
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
+	graphics = Node.new()
+	graphics.name = "Graphics"
+	graphics.set_script(load("res://scripts/graphics.gd"))
+	add_child(graphics)
+	graphics.setup(self)
 
 
 func _setup_sun() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -42, 0)
-	sun.light_energy = 0.62
-	sun.light_color = Color("fff4dc")
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 170.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	add_child(sun)
+	# 太阳、天空和画质都在 graphics.gd 里，保留这个入口避免打乱启动顺序
+	pass
 
 
 func _warmup() -> void:
@@ -187,83 +146,27 @@ func _unhandled_input(event: InputEvent) -> void:
 				var w := get_window()
 				w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
 			KEY_R:
-				car._respawn()
+				if trial != null and trial.consume_reset():
+					pass
+				else:
+					car._respawn()
 			KEY_F:
 				car.toggle_hover()
 			KEY_F3:
 				hud.toggle_stats()
 			KEY_F4:
-				toggle_quality()
+				if graphics:
+					graphics.cycle_preset()
+			KEY_T:
+				if graphics:
+					graphics.cycle_tod()
 			KEY_F5:
 				get_viewport().use_taa = not get_viewport().use_taa
 
 
-var low_quality := false
-var auto_lock := false
-
-# ---- 自适应画质：游戏要发给别人，不能只按我这台机器调 ----
-# 每 2 秒统计一次帧率：低于 50 就降渲染分辨率，再低就关阴影；稳定 57 以上再逐步升回去
-var auto_scale := 1.0
-var auto_shadows := true
-var fps_t := 0.0
-var fps_n := 0
-var good_windows := 0
-
-
-func _process(delta: float) -> void:
-	if auto_lock:
-		return
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--bench") or a.begins_with("--jitter") or a.begins_with("--shot"):
-			auto_lock = true
-			return
-	fps_t += delta
-	fps_n += 1
-	if fps_t < 2.0:
-		return
-	var fps := fps_n / fps_t
-	fps_t = 0.0
-	fps_n = 0
-	if fps < 50.0:
-		good_windows = 0
-		if auto_scale > 0.66:
-			auto_scale = maxf(0.66, auto_scale - 0.12)
-			_apply_auto()
-		elif auto_shadows:
-			auto_shadows = false
-			_apply_auto()
-	elif fps > 57.5:
-		good_windows += 1
-		if good_windows >= 4:
-			good_windows = 0
-			if not auto_shadows:
-				auto_shadows = true
-				_apply_auto()
-			elif auto_scale < 1.0:
-				auto_scale = minf(1.0, auto_scale + 0.06)
-				_apply_auto()
-
-
-func _apply_auto() -> void:
-	get_viewport().scaling_3d_scale = auto_scale
-	for l in find_children("*", "DirectionalLight3D", true, false):
-		(l as DirectionalLight3D).shadow_enabled = auto_shadows
-		(l as DirectionalLight3D).directional_shadow_max_distance = 170.0 if auto_shadows else 90.0
-	hud.set_quality_hint(not auto_shadows, "画质自动降低（显卡吃力）· F4 手动切换")
-	print("AUTOQ scale=%.2f shadows=%s" % [auto_scale, str(auto_shadows)])
-
-
 func toggle_quality() -> void:
-	auto_lock = true
-	low_quality = not low_quality
-	# 抗锯齿永不关闭：关掉后移动时细杆和建筑边缘会闪，玩家会当成"画面抖"
-	get_viewport().use_taa = true
-	get_viewport().msaa_3d = Viewport.MSAA_2X
-	for l in find_children("*", "DirectionalLight3D", true, false):
-		(l as DirectionalLight3D).directional_shadow_max_distance = 90.0 if low_quality else 170.0
-		(l as DirectionalLight3D).shadow_enabled = not low_quality
-	hud.set_quality_hint(low_quality, "低画质（阴影已关）· F4 恢复")
-	print("QUALITY low=%s" % str(low_quality))
+	if graphics:
+		graphics.cycle_preset()
 
 
 func _build_city() -> void:
@@ -348,6 +251,38 @@ func _setup_hud() -> void:
 	hud.set_script(load("res://scripts/hud.gd"))
 	hud.car = car
 	add_child(hud)
+
+
+func _setup_trial() -> void:
+	trial = Node.new()
+	trial.name = "TimeTrial"
+	trial.set_script(load("res://scripts/time_trial.gd"))
+	add_child(trial)
+	trial.attach_car(car)
+
+
+func _lane_test() -> void:
+	# 南北向主路（x=0）和第二个十字路口 (0,0) 在车身高度不该撞上塔基
+	var space := get_world_3d().direct_space_state
+	var blocked := 0
+	for x in [-8.0, -4.0, 0.0, 4.0, 8.0]:
+		var from := Vector3(x, 6.0, -380.0)
+		var q := PhysicsRayQueryParameters3D.create(from, Vector3(x, -1.0, -380.0))
+		var hit := space.intersect_ray(q)
+		var h: float = hit.position.y if not hit.is_empty() else -99.0
+		print("LANE deck x=%.0f height=%.2f" % [x, h])
+		if h > 1.2:
+			blocked += 1
+	for x in [-8.0, 0.0, 8.0]:
+		for z in [-8.0, 0.0, 8.0]:
+			var q2 := PhysicsRayQueryParameters3D.create(Vector3(x, 6.0, z), Vector3(x, -1.0, z))
+			var hit2 := space.intersect_ray(q2)
+			var h2: float = hit2.position.y if not hit2.is_empty() else -99.0
+			if h2 > 1.2:
+				blocked += 1
+				print("LANE cross x=%.0f z=%.0f height=%.2f" % [x, z, h2])
+	print("LANE blocked=%d" % blocked)
+	get_tree().quit()
 
 
 func _autotest() -> void:
@@ -1045,6 +980,14 @@ func _maybe_screenshot() -> void:
 			car.virtual_throttle = 1.0
 			car.global_position = Vector3(0, 55, 40)
 			car.velocity.y = 0.0
+			car.reset_physics_interpolation()
+		if a == "--hold":
+			# 截图用：停在空中，不往前飞
+			car.flying = true
+			car.hovering = true
+			car.hover_alt = car.global_position.y
+			car.velocity = Vector3.ZERO
+			car.speed = 0.0
 			car.reset_physics_interpolation()
 		if a == "--fp":
 			cam_rig.first_person = true

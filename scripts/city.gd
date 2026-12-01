@@ -89,6 +89,7 @@ func build() -> void:
 	_wtc()
 	_oriental()
 	_triumph_arch()
+	_accent_lights()
 	_flush_batches()
 	_flush_trees()
 
@@ -152,6 +153,10 @@ func _mat(c: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = TOON
 	m.set_shader_parameter("albedo_color", c.srgb_to_linear())
+	# 整片地面就是马路：略低的粗糙度，让 SSR 在湿沥青上带一点天光
+	if c == C_ROAD:
+		m.set_shader_parameter("roughness", 0.48)
+		m.set_shader_parameter("metallic", 0.06)
 	mats[key] = m
 	return m
 
@@ -214,8 +219,20 @@ func _ground() -> void:
 
 
 func _water() -> void:
-	_box(Vector3(2600, 0.3, 1300), Vector3(0, -0.35, 990), C_WATER, false)
-	_box(Vector3(2600, 0.12, 14), Vector3(0, 0.02, 363), C_SAND, false)
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2600, 1240)
+	plane.subdivide_width = 96
+	plane.subdivide_depth = 48
+	var mi := MeshInstance3D.new()
+	mi.mesh = plane
+	# 沙滩在 z≈363，水面从沙滩外侧开始，避免和地面抢同一高度
+	mi.position = Vector3(0, 0.16, 1005)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/water.gdshader")
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_box(Vector3(2600, 0.12, 16), Vector3(0, 0.02, 360), C_SAND, false)
 
 
 func _multimesh(mesh: Mesh, xforms: Array, col: Color, shadows := false,
@@ -286,7 +303,13 @@ func _lamps() -> void:
 	head.height = 0.6
 	head.radial_segments = 8
 	head.rings = 5
-	_multimesh(head, heads, Color("fff3cf"))
+	var lamp := ShaderMaterial.new()
+	lamp.shader = TOON
+	lamp.set_shader_parameter("albedo_color", Color("fff6d2").srgb_to_linear())
+	lamp.set_shader_parameter("emission", Vector3(1.0, 0.9, 0.62))
+	lamp.set_shader_parameter("emission_energy", 1.0)
+	lamp.set_shader_parameter("roughness", 0.28)
+	_multimesh(head, heads, Color("fff6d2"), false, lamp)
 
 
 var cloud_mm: MultiMesh
@@ -743,9 +766,17 @@ func _street_trees(cx: float, cz: float) -> void:
 
 
 ## 观景塔：原来盖在 (0,0) 正中十字路口上（塔基半径 16m 把四条车道全堵死），
-## 现在挪到旁边的街区中心 (TOWER_X, TOWER_Z)，中心路口恢复成正常十字路口。
+## 现在在旁边街区的中心 (TOWER_X, TOWER_Z)。街区半宽 33m，塔基半径 17m，离车道边还有约 16m。
 const TOWER_X := 45.0
 const TOWER_Z := -45.0
+
+
+func _blocks_lane(x: float, z: float, pad := 1.6) -> bool:
+	# 道路网格落在 CELL 的整数倍上，半宽 ROAD/2。柱子落在车道里就别放。
+	var margin := ROAD * 0.5 + pad
+	var nx: float = round(x / CELL) * CELL
+	var nz: float = round(z / CELL) * CELL
+	return absf(x - nx) < margin or absf(z - nz) < margin
 
 
 func _tower() -> void:
@@ -838,12 +869,19 @@ func _skydeck() -> void:
 		arc_pts.append([pp, Vector3(-sin(th), 0.0, cos(th))])
 	_ribbon(arc_pts, 18.0, deck, 1.6)
 
-	# 塔芯
-	_cyl(22.0, 26.0, 150.6, Vector3(cx, 75.3, cz), pillar, 26, true)
-	for i in 6:
-		var a := TAU * i / 6.0
-		_box(Vector3(2.6, 150.6, 2.6),
-			Vector3(cx + cos(a) * 24.0, 75.3, cz + sin(a) * 24.0), pillar, true)
+	# 塔身从 17m 起。原来整根圆柱（半径 26m）坐在 x=0 的路面上，
+	# 把南北向四车道堵死；现在车道从柱列之间穿过去，塔身悬在头顶。
+	var trunk_base := 17.0
+	var trunk_top := 150.6
+	var trunk_h := trunk_top - trunk_base
+	_cyl(22.0, 26.0, trunk_h, Vector3(cx, trunk_base + trunk_h * 0.5, cz), pillar, 26, true)
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		var px := cx + cos(a) * 22.0
+		var pz := cz + sin(a) * 22.0
+		if _blocks_lane(px, pz, 2.0):
+			continue
+		_box(Vector3(3.0, trunk_base, 3.0), Vector3(px, trunk_base * 0.5, pz), pillar, true)
 
 	# 螺旋坡道：沿参数曲线生成的连续曲面（不是一串方块，没有任何折角）
 	# 首尾各 10% 做斜率渐入/渐出：入口从 0° 起坡、上台面时也是 0°，两头都不会有折角
@@ -864,8 +902,11 @@ func _skydeck() -> void:
 		var a := PI * 1.5 + TAU * float(k)
 		var hy: float = y0 + (y1 - y0) * float(_ease_profile(float(k))[0])
 		var col_h: float = maxf(hy - 1.0, 1.5)
-		_box(Vector3(2.4, col_h, 2.4),
-			Vector3(cx + cos(a) * (helix_r - 6.0), col_h * 0.5, cz + sin(a) * (helix_r - 6.0)), pillar, true)
+		var col_x := cx + cos(a) * (helix_r - 6.0)
+		var col_z := cz + sin(a) * (helix_r - 6.0)
+		if _blocks_lane(col_x, col_z, 1.8):
+			continue
+		_box(Vector3(2.4, col_h, 2.4), Vector3(col_x, col_h * 0.5, col_z), pillar, true)
 
 	# 台面
 	_cyl(52.0, 54.0, 1.2, Vector3(cx, y1 - 0.6, cz), deck, 40, true)
@@ -1190,6 +1231,28 @@ func _xform_box(size: Vector3, tf: Transform3D, col: Color, collide := true) -> 
 		cs.shape = sh
 		sb.add_child(cs)
 		add_child(sb)
+
+
+func _accent_lights() -> void:
+	_omni(Vector3(0, 18, GATE_Z), Color(1.0, 0.78, 0.48), 2.2, 32.0)
+	_omni(Vector3(200, 24, 185), Color(1.0, 0.84, 0.6), 1.8, 40.0)
+	_omni(Vector3(-200, 14, 190), Color(0.7, 0.84, 1.0), 2.0, 46.0)
+	_omni(Vector3(45, 55, 285), Color(1.0, 0.5, 0.38), 2.4, 38.0)
+	_omni(Vector3(0, 158, -380), Color(1.0, 0.94, 0.78), 1.6, 36.0)
+
+
+func _omni(pos: Vector3, col: Color, energy: float, rng: float) -> void:
+	var l := OmniLight3D.new()
+	l.position = pos
+	l.light_color = col
+	l.light_energy = energy
+	l.omni_range = rng
+	l.shadow_enabled = false
+	l.light_volumetric_fog_energy = 0.9
+	l.light_indirect_energy = 1.1
+	l.add_to_group("accent_light")
+	l.set_meta("base_energy", energy)
+	add_child(l)
 
 
 func _overpass() -> void:

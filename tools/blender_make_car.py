@@ -10,7 +10,7 @@ import bpy
 import math
 import os
 
-OUT = os.path.expanduser("~/游戏/jet-car-city/assets/car.glb")
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "car.glb")
 
 # ---------- 工具 ----------
 
@@ -162,6 +162,24 @@ for name, (x, y, z) in wheel_pos.items():
 # 车顶小天线 / 装饰鳍
 parts.append(cyl("fin", 0.03, 0.42, (0, -1.15, 1.72), material=CREAM, verts=8))
 parts.append(sphere("fin_tip", 0.09, (0, -1.15, 1.94), TAIL))
+
+# 尾翼（Godot 里若模型已带 spoiler，运行时不再叠一层）
+parts.append(rounded_box("spoiler", (1.55, 0.32, 0.055), (0, -1.78, 1.48),
+                         bevel=0.02, segs=2, material=BODY))
+for sx in (0.48, -0.48):
+    parts.append(rounded_box(f"spoiler_leg_{sx}", (0.06, 0.08, 0.32), (sx, -1.78, 1.30),
+                             bevel=0.01, segs=1, material=DARK))
+# 侧进气口
+for sx, tag in ((1, "R"), (-1, "L")):
+    parts.append(rounded_box(f"intake_{tag}", (0.08, 0.55, 0.16), (sx * 0.92, 0.35, 0.72),
+                             bevel=0.02, segs=1, material=DARK))
+# 轮毂辐条
+for name, (x, y, z) in list(wheel_pos.items()):
+    for k in range(5):
+        spoke = cyl(f"spoke_{name}_{k}", 0.035, 0.28, (x * 1.01, y, z),
+                    rot=(0, math.radians(90), math.radians(k * 36)), material=CREAM, verts=6)
+        spoke.parent = bpy.data.objects[name]
+        spoke.matrix_parent_inverse = bpy.data.objects[name].matrix_world.inverted()
 
 # 合并到集合下，保留独立物体（车轮要单独转）
 for o in parts:
