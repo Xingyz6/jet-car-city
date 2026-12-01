@@ -30,6 +30,10 @@ func _boost_rect() -> Rect2:
 	return Rect2(size.x - 360, size.y - 260, 120, 120)
 
 
+func _trial_rect() -> Rect2:
+	return Rect2(size.x * 0.5 - 70, 18, 140, 52)
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var p: Vector2 = event.position
@@ -45,6 +49,8 @@ func _input(event: InputEvent) -> void:
 			elif _view_rect().has_point(p):
 				if cam_rig:
 					cam_rig.toggle_view()
+			elif _trial_rect().has_point(p):
+				get_tree().call_group("time_trial", "request_start")
 			elif p.x < size.x * 0.5 and move_touch == -1:
 				move_touch = event.index
 				joy_origin = p
@@ -105,6 +111,12 @@ func _draw() -> void:
 	draw_arc(vc, vr.size.x * 0.5, 0.0, TAU, 48, Color(1, 1, 1, 0.75), 3.0)
 	draw_string(get_theme_default_font(), vc + Vector2(-30, 10), "视角",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 1, 1, 0.95))
+
+	var tr := _trial_rect()
+	draw_rect(tr, Color(0.1, 0.16, 0.24, 0.45))
+	draw_rect(tr, Color(1, 1, 1, 0.7), false, 2.0)
+	draw_string(get_theme_default_font(), tr.position + Vector2(28, 34), "计时赛",
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.95))
 
 	# 摇杆
 	if move_touch != -1:

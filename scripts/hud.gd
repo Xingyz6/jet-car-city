@@ -120,7 +120,7 @@ func _build() -> void:
 	quality_label.visible = false
 	add_child(quality_label)
 
-	hint = _label("WASD 开车 · 空格喷气 · F 悬停 · Shift 加速 · C 切视角 · 按住 Q 用 WASD 转头环顾 · Z 回正", 18, Vector2(28, 0), 1000)
+	hint = _label("WASD 开车 · 空格喷气 · F 悬停 · Shift 加速 · C 视角 · M 计时赛 · V 车色 · T 天色 · F4 画质", 16, Vector2(28, 0), 1200)
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hint.offset_left = 28
 	hint.offset_top = -46

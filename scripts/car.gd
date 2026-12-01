@@ -70,6 +70,25 @@ var aud_tick := 0
 const TAKE_SND := preload("res://assets/audio/takeoff.wav")
 const LAND_SND := preload("res://assets/audio/land.wav")
 
+var control_frozen := false
+var body_mat: StandardMaterial3D
+var variant := 0
+const BODY_COLORS: Array[Color] = [
+	Color(0.44, 0.72, 0.92),
+	Color(0.93, 0.36, 0.28),
+	Color(0.95, 0.93, 0.88),
+	Color(0.22, 0.62, 0.48),
+]
+const VARIANT_NAMES: PackedStringArray = ["天蓝", "珊瑚", "珍珠白", "薄荷"]
+var headlights: Array[SpotLight3D] = []
+var jet_fx: Array[GPUParticles3D] = []
+var dust_fx: Array[GPUParticles3D] = []
+var spark_fx: GPUParticles3D
+var trail: MeshInstance3D
+var trail_mesh: ImmediateMesh
+var trail_pts: Array[Vector3] = []
+var underglow: OmniLight3D
+
 
 func _ready() -> void:
 	energy = energy_max
@@ -84,8 +103,11 @@ func _ready() -> void:
 	col.position = Vector3(0, 0.8, 0)
 	add_child(col)
 
+	add_to_group("player_car")
 	model = CAR_SCENE.instantiate()
 	add_child(model)
+	_upgrade_materials()
+	_add_body_detail()
 	_add_outline(model)
 	_setup_audio()
 
@@ -96,6 +118,7 @@ func _ready() -> void:
 			wheels.append(n)
 		elif nm.begins_with("jet_core_"):
 			jets.append(n)
+	_make_fx()
 
 
 func _setup_audio() -> void:
@@ -170,6 +193,8 @@ var input_locked := false
 
 
 func _input_fwd() -> float:
+	if control_frozen:
+		return 0.0
 	if input_locked:
 		return clampf(virtual_throttle, -1.0, 1.0)
 	var v := 0.0
@@ -181,6 +206,8 @@ func _input_fwd() -> float:
 
 
 func _input_steer() -> float:
+	if control_frozen:
+		return 0.0
 	if input_locked:
 		return clampf(virtual_steer, -1.0, 1.0)
 	var v := 0.0
@@ -192,6 +219,8 @@ func _input_steer() -> float:
 
 
 func _input_jet() -> bool:
+	if control_frozen:
+		return false
 	return Input.is_physical_key_pressed(KEY_SPACE) or virtual_jet
 
 
@@ -213,9 +242,18 @@ func toggle_hover() -> void:
 
 
 func _input_boost() -> bool:
+	if control_frozen:
+		return false
 	return (Input.is_physical_key_pressed(KEY_SHIFT)
 		or Input.is_physical_key_pressed(KEY_ALT)
 		or virtual_boost)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_V:
+			cycle_color()
+			get_viewport().set_input_as_handled()
 
 
 func _physics_process(delta: float) -> void:
@@ -443,6 +481,16 @@ func _animate(delta: float, steer: float, jet: bool) -> void:
 		j.scale = j.scale.lerp(Vector3(want, want, want), clampf(delta * 12.0, 0.0, 1.0))
 
 	var burn := (flying and jet and energy > 0.0) or hovering
+	for p in jet_fx:
+		p.emitting = burn
+	var dusty := (not flying) and absf(speed) > 8.0
+	for p in dust_fx:
+		p.emitting = dusty
+	if spark_fx:
+		spark_fx.emitting = boosting and absf(speed) > 12.0
+	if underglow:
+		underglow.light_energy = 1.8 if burn else 0.0
+	_update_trail(burn or absf(speed) > 18.0)
 	for fl in flames:
 		fl.visible = burn
 		if burn:
@@ -494,7 +542,299 @@ func _respawn() -> void:
 	flying = false
 	hovering = false
 	energy = energy_max
+	trail_pts.clear()
+	control_frozen = false
 
 
 func speed_kmh() -> float:
 	return absf(speed) * 3.6
+
+
+func set_light_style(tod_id: int, shadows: bool) -> void:
+	var energy_l: float = [0.55, 2.4, 7.5][clampi(tod_id, 0, 2)]
+	var fog_e: float = [0.2, 1.6, 2.4][clampi(tod_id, 0, 2)]
+	for i in headlights.size():
+		var L := headlights[i]
+		L.light_energy = energy_l
+		L.light_volumetric_fog_energy = fog_e
+		# 只给一盏灯开阴影，夜晚最高画质才值得这笔开销
+		L.shadow_enabled = shadows and i == 0
+
+
+func cycle_color() -> void:
+	variant = (variant + 1) % BODY_COLORS.size()
+	if body_mat:
+		body_mat.albedo_color = BODY_COLORS[variant]
+	print("CAR color=%s" % VARIANT_NAMES[variant])
+
+
+func _is_outline(mi: MeshInstance3D) -> bool:
+	var ov := mi.material_override
+	return ov is ShaderMaterial and (ov as ShaderMaterial).shader == OUTLINE_SHADER
+
+
+func _upgrade_materials() -> void:
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if _is_outline(mi) or mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var src = mi.get_surface_override_material(s)
+			if src == null:
+				src = mi.mesh.surface_get_material(s)
+			if not (src is StandardMaterial3D):
+				continue
+			var sm := src as StandardMaterial3D
+			var nm := String(sm.resource_name).to_lower()
+			var dup := sm.duplicate() as StandardMaterial3D
+			var role := ""
+			if sm.emission_enabled or nm.contains("light") or nm.contains("tail") or nm.contains("flame"):
+				role = "emit"
+			elif nm.contains("glass") or nm.contains("win") or (sm.roughness < 0.2 and sm.albedo_color.b > 0.55):
+				role = "glass"
+			elif nm.contains("jet") or sm.metallic > 0.45:
+				role = "metal"
+			elif nm.contains("body") or _looks_like_body(sm):
+				role = "body"
+			if role == "":
+				continue
+			if role == "body":
+				# 所有车身零件共用一份材质，V 才能把整辆车一起换色
+				if body_mat == null:
+					dup.albedo_color = BODY_COLORS[variant]
+					dup.metallic = 0.72
+					dup.roughness = 0.28
+					dup.clearcoat_enabled = true
+					dup.clearcoat = 0.85
+					dup.clearcoat_roughness = 0.08
+					body_mat = dup
+				dup = body_mat
+			elif role == "glass":
+				dup.roughness = 0.04
+				dup.metallic = 0.12
+			elif role == "metal":
+				dup.metallic = 0.92
+				dup.roughness = 0.2
+			else:
+				dup.emission_enabled = true
+				dup.emission_energy_multiplier = maxf(dup.emission_energy_multiplier, 1.0) * 3.5
+			mi.set_surface_override_material(s, dup)
+
+
+func _looks_like_body(sm: StandardMaterial3D) -> bool:
+	if sm.emission_enabled or sm.metallic > 0.4 or sm.roughness < 0.2:
+		return false
+	var c := sm.albedo_color
+	return c.b > c.r + 0.12 and c.g > 0.5 and c.r > 0.2 and c.r < 0.75
+
+
+func _paint() -> Material:
+	if body_mat:
+		return body_mat
+	var m := StandardMaterial3D.new()
+	m.albedo_color = BODY_COLORS[variant]
+	m.metallic = 0.42
+	m.roughness = 0.28
+	m.clearcoat_enabled = true
+	m.clearcoat = 0.8
+	m.clearcoat_roughness = 0.1
+	body_mat = m
+	return m
+
+
+func _add_body_detail() -> void:
+	# 导入后节点名可能带后缀（spoiler_Mesh）
+	if model.find_child("spoiler*", true, false) != null:
+		return
+	var paint := _paint()
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.12, 0.13, 0.14)
+	dark.roughness = 0.45
+	dark.metallic = 0.3
+	# 尾翼：第三人称从车尾最容易看到
+	var wing := MeshInstance3D.new()
+	wing.name = "spoiler"
+	var wm := BoxMesh.new()
+	wm.size = Vector3(1.55, 0.055, 0.32)
+	wing.mesh = wm
+	wing.position = Vector3(0, 1.48, 1.78)
+	wing.material_override = paint
+	model.add_child(wing)
+	for sx in [-0.48, 0.48]:
+		var strut := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(0.06, 0.32, 0.08)
+		strut.mesh = sm
+		strut.position = Vector3(sx, 1.30, 1.78)
+		strut.material_override = dark
+		model.add_child(strut)
+	for sx in [-0.98, 0.98]:
+		var mirror := MeshInstance3D.new()
+		var mm := BoxMesh.new()
+		mm.size = Vector3(0.16, 0.1, 0.22)
+		mirror.mesh = mm
+		mirror.position = Vector3(sx, 1.12, -0.35)
+		mirror.material_override = dark
+		model.add_child(mirror)
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.75, 0.76, 0.8)
+	metal.metallic = 0.9
+	metal.roughness = 0.18
+	for sx in [-0.62, 0.62]:
+		for sz in [-1.28, 1.28]:
+			var nozzle := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.2
+			cm.bottom_radius = 0.3
+			cm.height = 0.16
+			cm.radial_segments = 12
+			nozzle.mesh = cm
+			nozzle.position = Vector3(sx, 0.16, sz)
+			nozzle.material_override = metal
+			model.add_child(nozzle)
+
+
+func _make_fx() -> void:
+	for sx in [-0.62, 0.62]:
+		var spot := SpotLight3D.new()
+		spot.position = Vector3(sx, 0.92, -1.95)
+		spot.rotation_degrees = Vector3(-8, 0, 0)
+		spot.light_color = Color(1.0, 0.95, 0.82)
+		spot.light_energy = 0.6
+		spot.spot_range = 42.0
+		spot.spot_angle = 26.0
+		spot.spot_attenuation = 0.7
+		spot.shadow_enabled = false
+		spot.light_volumetric_fog_energy = 0.3
+		model.add_child(spot)
+		headlights.append(spot)
+	underglow = OmniLight3D.new()
+	underglow.position = Vector3(0, 0.15, 0)
+	underglow.light_color = Color(1.0, 0.55, 0.2)
+	underglow.light_energy = 0.0
+	underglow.omni_range = 6.0
+	underglow.shadow_enabled = false
+	underglow.light_volumetric_fog_energy = 1.2
+	model.add_child(underglow)
+	for sx in [-0.62, 0.62]:
+		for sz in [-1.28, 1.28]:
+			var gp := _particles(28, 0.28, Color(1.0, 0.62, 0.22), Vector3(0, -1, 0), 8.0, 0.12)
+			gp.position = Vector3(sx, 0.02, sz)
+			gp.emitting = false
+			model.add_child(gp)
+			jet_fx.append(gp)
+	for w in wheels:
+		var nm := String(w.name).to_upper()
+		if not ("BL" in nm or "BR" in nm):
+			continue
+		var dust := _particles(18, 0.45, Color(0.78, 0.72, 0.62, 0.45), Vector3(0, 0.35, 1), 3.5, 0.35)
+		dust.position = Vector3(0, -0.15, 0.2)
+		dust.emitting = false
+		w.add_child(dust)
+		dust_fx.append(dust)
+	if dust_fx.is_empty():
+		for sx in [-0.7, 0.7]:
+			var dust := _particles(18, 0.45, Color(0.78, 0.72, 0.62, 0.45), Vector3(0, 0.35, 1), 3.5, 0.35)
+			dust.position = Vector3(sx, 0.15, 1.35)
+			dust.emitting = false
+			model.add_child(dust)
+			dust_fx.append(dust)
+	spark_fx = _particles(22, 0.18, Color(1.0, 0.9, 0.55), Vector3(0, 0.2, 1), 9.0, 0.05)
+	spark_fx.position = Vector3(0, 0.4, 1.6)
+	spark_fx.emitting = false
+	model.add_child(spark_fx)
+	trail = MeshInstance3D.new()
+	trail.top_level = true
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	trail_mesh = ImmediateMesh.new()
+	trail.mesh = trail_mesh
+	var tm := StandardMaterial3D.new()
+	tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	tm.vertex_color_use_as_albedo = true
+	tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tm.emission_enabled = true
+	tm.emission = Color(0.55, 0.85, 1.0)
+	tm.emission_energy_multiplier = 2.2
+	trail.material_override = tm
+	add_child(trail)
+
+
+func _particles(amount: int, life: float, color: Color, direction: Vector3, speed_m: float, scale_m: float) -> GPUParticles3D:
+	var gp := GPUParticles3D.new()
+	gp.amount = amount
+	gp.lifetime = life
+	gp.explosiveness = 0.0
+	gp.local_coords = true
+	gp.visibility_aabb = AABB(Vector3(-6, -6, -6), Vector3(12, 12, 12))
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ppm := ParticleProcessMaterial.new()
+	ppm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	ppm.emission_sphere_radius = 0.12
+	ppm.direction = direction
+	ppm.spread = 16.0
+	ppm.initial_velocity_min = speed_m * 0.6
+	ppm.initial_velocity_max = speed_m
+	ppm.gravity = Vector3(0, -1.2, 0)
+	ppm.scale_min = scale_m * 0.6
+	ppm.scale_max = scale_m
+	ppm.color = color
+	var grad := Gradient.new()
+	grad.set_color(0, color)
+	grad.set_color(1, Color(color.r, color.g, color.b, 0.0))
+	grad.add_point(0.45, Color(color.r, color.g * 0.7, color.b * 0.4, color.a * 0.6))
+	var gt := GradientTexture1D.new()
+	gt.gradient = grad
+	ppm.color_ramp = gt
+	gp.process_material = ppm
+	var sm := SphereMesh.new()
+	sm.radius = 0.18
+	sm.height = 0.36
+	sm.radial_segments = 6
+	sm.rings = 3
+	gp.draw_pass_1 = sm
+	return gp
+
+
+func _update_trail(active: bool) -> void:
+	if trail_mesh == null:
+		return
+	var origin := global_position + Vector3(0, 0.45, 0)
+	if active:
+		if trail_pts.is_empty() or trail_pts[trail_pts.size() - 1].distance_to(origin) > 0.55:
+			trail_pts.append(origin)
+		if trail_pts.size() > 26:
+			trail_pts.remove_at(0)
+	elif not trail_pts.is_empty():
+		trail_pts.remove_at(0)
+	trail.global_transform = Transform3D.IDENTITY
+	trail_mesh.clear_surfaces()
+	if trail_pts.size() < 2:
+		return
+	var side := global_transform.basis.x.normalized()
+	trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in trail_pts.size() - 1:
+		var t0 := float(i) / float(trail_pts.size() - 1)
+		var t1 := float(i + 1) / float(trail_pts.size() - 1)
+		var w0 := lerpf(0.05, 0.55, t0)
+		var w1 := lerpf(0.05, 0.55, t1)
+		var a := trail_pts[i] - side * w0
+		var b := trail_pts[i] + side * w0
+		var c := trail_pts[i + 1] + side * w1
+		var d := trail_pts[i + 1] - side * w1
+		var c0 := Color(0.45, 0.85, 1.0, t0 * 0.55)
+		var c1 := Color(1.0, 0.7, 0.35, t1 * 0.7)
+		trail_mesh.surface_set_color(c0)
+		trail_mesh.surface_add_vertex(a)
+		trail_mesh.surface_set_color(c0)
+		trail_mesh.surface_add_vertex(b)
+		trail_mesh.surface_set_color(c1)
+		trail_mesh.surface_add_vertex(c)
+		trail_mesh.surface_set_color(c0)
+		trail_mesh.surface_add_vertex(a)
+		trail_mesh.surface_set_color(c1)
+		trail_mesh.surface_add_vertex(c)
+		trail_mesh.surface_set_color(c1)
+		trail_mesh.surface_add_vertex(d)
+	trail_mesh.surface_end()
+
