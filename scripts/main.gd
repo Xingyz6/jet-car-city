@@ -1006,6 +1006,15 @@ func _maybe_screenshot() -> void:
 				car.reset_physics_interpolation()
 		if a.begins_with("--yaw="):
 			car.rotation.y = deg_to_rad(float(a.substr(6)))
+	if car.hovering:
+		car.hover_alt = car.global_position.y
+		car.velocity = Vector3.ZERO
+	if "--closecam" in OS.get_cmdline_user_args():
+		if hud:
+			hud.visible = false
+		var th := get_node_or_null("TimeTrial/TrialHUD")
+		if th:
+			th.visible = false
 	await get_tree().create_timer(1.2).timeout
 	print("SHOTPOS 车=(%.2f, %.2f, %.2f)" % [car.global_position.x, car.global_position.y, car.global_position.z])
 	if cam_rig != null and cam_rig.cam != null:

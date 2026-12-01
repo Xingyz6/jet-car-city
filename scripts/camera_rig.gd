@@ -89,21 +89,35 @@ func _process(delta: float) -> void:
 	cam_yaw = lerp_angle(cam_yaw, car_yaw, 1.0 - exp(-7.0 * delta))
 	var rot := Basis(Vector3.UP, cam_yaw)
 
+	# --closecam 只给截图用：贴到车身旁边，正常游玩距离不变
+	var close := "--closecam" in OS.get_cmdline_user_args()
+	var aerial := "--aerial" in OS.get_cmdline_user_args()
+	# 后侧 3/4：能看到轮毂、进气口、尾灯和座舱，而不是只看见车顶
 	var dist := 9.0 + ratio * 1.1
 	var height := 3.7 + ratio * 0.25
-	var pivot := car_pos + Vector3(0, 1.6, 0)
-	var want := car_pos + rot * Vector3(0, height, dist)
+	var side := 0.0
+	if close:
+		dist = 4.6 + ratio * 0.15
+		height = 1.55 + ratio * 0.08
+		side = 2.5
+	elif aerial:
+		dist = 26.0
+		height = 38.0
+		side = 10.0
+	var pivot := car_pos + Vector3(0, 0.7 if close else 1.6, 0)
+	var want := car_pos + rot * Vector3(side, height, dist)
 	want.y = maxf(want.y, 2.2)
 
 	# 防穿墙：先算理想拉近距离，再"拉近快、放开慢"，
 	# 避免射线扫过楼边时相机被猛地拽一下
 	var target_clip := pivot.distance_to(want)
-	var space := car.get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(pivot, want)
-	q.exclude = [car.get_rid()]
-	var hit := space.intersect_ray(q)
-	if hit:
-		target_clip = maxf(pivot.distance_to(hit.position) - 0.45, 2.0)
+	if not aerial:
+		var space := car.get_world_3d().direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(pivot, want)
+		q.exclude = [car.get_rid()]
+		var hit := space.intersect_ray(q)
+		if hit:
+			target_clip = maxf(pivot.distance_to(hit.position) - 0.45, 2.0)
 
 	if not is_finite(clip) or clip > 50.0:
 		clip = target_clip  # 首帧直接就位，避免开局相机从 27m 外飞过来
@@ -115,7 +129,11 @@ func _process(delta: float) -> void:
 	# 只让环绕角和拉近距离平滑，这样车永远不会"相对相机往前窜"
 	cam.global_position = pivot + dir * clip
 
-	var look := car_pos + Vector3(0, 1.5, 0) + rot * Vector3(0, 0, -6)
+	var look := car_pos + Vector3(0, 0.82 if close else 1.5, 0)
+	if aerial:
+		look = car_pos + rot * Vector3(0, -18.0, -70.0)
+	elif not close:
+		look += rot * Vector3(0, 0, -6)
 	if cam.global_position.distance_to(look) > 0.2:
 		cam.look_at(look, Vector3.UP)
 	# 在 look_at 之后叠加转头偏移：相机位置不变，只改动朝向
@@ -123,4 +141,5 @@ func _process(delta: float) -> void:
 		cam.rotate_object_local(Vector3.UP, look_yaw)
 	if absf(look_pitch) > 0.0001:
 		cam.rotate_object_local(Vector3.RIGHT, look_pitch)
-	cam.fov = lerpf(cam.fov, 68.0 + ratio * 14.0, clampf(delta * 3.0, 0.0, 1.0))
+	var fov_target := (46.0 if close else 68.0) + ratio * (4.0 if close else 14.0)
+	cam.fov = lerpf(cam.fov, fov_target, clampf(delta * 3.0, 0.0, 1.0))

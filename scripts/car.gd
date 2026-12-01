@@ -598,13 +598,16 @@ func _upgrade_materials() -> void:
 			if role == "":
 				continue
 			if role == "body":
-				dup.albedo_color = BODY_COLORS[0]
-				dup.metallic = 0.42
-				dup.roughness = 0.28
-				dup.clearcoat_enabled = true
-				dup.clearcoat = 0.8
-				dup.clearcoat_roughness = 0.1
-				body_mat = dup
+				# 所有车身零件共用一份材质，V 才能把整辆车一起换色
+				if body_mat == null:
+					dup.albedo_color = BODY_COLORS[variant]
+					dup.metallic = 0.72
+					dup.roughness = 0.28
+					dup.clearcoat_enabled = true
+					dup.clearcoat = 0.85
+					dup.clearcoat_roughness = 0.08
+					body_mat = dup
+				dup = body_mat
 			elif role == "glass":
 				dup.roughness = 0.04
 				dup.metallic = 0.12
@@ -639,7 +642,8 @@ func _paint() -> Material:
 
 
 func _add_body_detail() -> void:
-	if model.find_child("spoiler", true, false) != null:
+	# 导入后节点名可能带后缀（spoiler_Mesh）
+	if model.find_child("spoiler*", true, false) != null:
 		return
 	var paint := _paint()
 	var dark := StandardMaterial3D.new()
