@@ -24,6 +24,7 @@ func _ready() -> void:
 	_setup_camera()
 	_setup_hud()
 	_setup_trial()
+	_setup_polish()
 	# --clean：隐藏车模型和 HUD，用来拍干净的宣传图
 	if "--clean" in OS.get_cmdline_user_args():
 		if car.model != null:
@@ -87,6 +88,9 @@ func _ready() -> void:
 		_lane_test()
 		return
 	_maybe_screenshot()
+	var polish := get_node_or_null("Polish")
+	if polish and polish.has_method("on_boot_ready"):
+		await polish.on_boot_ready()
 
 
 func _setup_environment() -> void:
@@ -141,7 +145,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_ESCAPE:
-				get_tree().quit()
+				_escape()
 			KEY_F11:
 				var w := get_window()
 				w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
@@ -162,6 +166,14 @@ func _unhandled_input(event: InputEvent) -> void:
 					graphics.cycle_tod()
 			KEY_F5:
 				get_viewport().use_taa = not get_viewport().use_taa
+
+
+func _escape() -> void:
+	var polish := get_node_or_null("Polish")
+	if polish and polish.has_method("on_escape"):
+		polish.on_escape()
+	else:
+		get_tree().quit()
 
 
 func toggle_quality() -> void:
@@ -259,6 +271,13 @@ func _setup_trial() -> void:
 	trial.set_script(load("res://scripts/time_trial.gd"))
 	add_child(trial)
 	trial.attach_car(car)
+
+
+func _setup_polish() -> void:
+	var polish := Node.new()
+	polish.name = "Polish"
+	polish.set_script(load("res://scripts/polish.gd"))
+	add_child(polish)
 
 
 func _lane_test() -> void:

@@ -31,6 +31,7 @@ Noncommercial 1.0.0 授权：
 - 车辆、巴黎圣母院、纽约世贸中心双塔、东方明珠等简化模型（`assets/*.glb`、`tools/blender_make_*.py`）
 - 大理石贴图（`assets/tex/marble.png`，由 `tools/make_marble.py` 程序生成）
 - 引擎 / 喷气 / 风噪 / 起降音效（`assets/audio/*.wav`，程序合成，无第三方音源）
+- 背景音乐与追加音效（`assets/audio/polish/`，由 `tools/make_polish_audio.py` 程序合成，无第三方音源）。这一组音频单独以 CC0 贡献到公共领域，见该目录的 `LICENSE.md`
 - 全部 GDScript 代码与着色器
 
 ### 关于现实地标
