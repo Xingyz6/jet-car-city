@@ -414,13 +414,14 @@ func _apply_effects() -> void:
 	env.glow_hdr_threshold = 1.25
 	env.glow_hdr_scale = 1.1
 	env.glow_hdr_luminance_cap = 12.0
+	# 只要近处的小辉光。5 级以后是大范围渗光，开着会把楼边晕糊
 	env.set("glow_levels/1", 0.0)
-	env.set("glow_levels/2", 0.15)
-	env.set("glow_levels/3", 0.45)
-	env.set("glow_levels/4", 0.75)
-	env.set("glow_levels/5", 0.55)
-	env.set("glow_levels/6", 0.3)
-	env.set("glow_levels/7", 0.12)
+	env.set("glow_levels/2", 0.2)
+	env.set("glow_levels/3", 0.35)
+	env.set("glow_levels/4", 0.2)
+	env.set("glow_levels/5", 0.0)
+	env.set("glow_levels/6", 0.0)
+	env.set("glow_levels/7", 0.0)
 
 	env.volumetric_fog_enabled = vol
 	env.volumetric_fog_density = 0.001 if ultra else 0.0006
@@ -431,8 +432,9 @@ func _apply_effects() -> void:
 	env.volumetric_fog_gi_inject = 0.85 if sdfgi else 0.35
 	env.volumetric_fog_emission = Color(0, 0, 0)
 	env.volumetric_fog_sky_affect = 0.0
-	env.volumetric_fog_temporal_reprojection_enabled = true
-	env.volumetric_fog_temporal_reprojection_amount = 0.85
+	# 时域重投影在飞的时候会拖影
+	env.volumetric_fog_temporal_reprojection_enabled = false
+	env.volumetric_fog_temporal_reprojection_amount = 0.0
 
 	if preset == Preset.LOW:
 		env.fog_enabled = true
@@ -458,7 +460,7 @@ func _apply_shadows() -> void:
 		sun.directional_shadow_split_1 = 0.05
 		sun.directional_shadow_split_2 = 0.14
 		sun.directional_shadow_split_3 = 0.38
-		sun.shadow_blur = 1.35
+		sun.shadow_blur = 0.65
 		sun.shadow_bias = 0.04
 		sun.shadow_normal_bias = 1.15
 		RenderingServer.directional_shadow_atlas_set_size(8192, true)
@@ -484,37 +486,28 @@ func _apply_shadows() -> void:
 
 func _apply_aa() -> void:
 	var vp := host.get_viewport()
+	# 运动时 TAA 会拖影、发糊。所有档都关掉，用 MSAA。
+	vp.use_taa = false
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	# 负一点的 mip 偏移让贴图更利，不改曝光
+	vp.texture_mipmap_bias = -0.35 if preset <= Preset.HIGH else 0.0
 	if force_msaa >= 0:
 		vp.msaa_3d = force_msaa
-		vp.use_taa = not force_no_taa
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = 1.0
 		return
-	var scale := 1.0
-	var fsr := false
-	if tier == 1:
-		scale = 0.85
-		fsr = true
-	elif tier >= 2:
-		scale = 0.7
-		fsr = true
-	if fsr:
+	# 最高/高始终原生分辨率。只有标准/低在自动降画质的后段才允许 FSR2，并把锐度拉高。
+	var allow_scale := preset >= Preset.MEDIUM and tier >= 4
+	if allow_scale:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-		vp.scaling_3d_scale = scale
-		vp.use_taa = false
-		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.scaling_3d_scale = 0.85
+		vp.fsr_sharpness = 0.85
+		vp.msaa_3d = Viewport.MSAA_2X
 		return
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = 1.0
-	if preset == Preset.ULTRA:
-		# FSR2 自带时域抗锯齿；原生分辨率用 TAA + MSAA 2x，细杆比纯 MSAA 稳
-		vp.use_taa = true
-		vp.msaa_3d = Viewport.MSAA_2X
-	elif preset == Preset.LOW:
-		vp.use_taa = false
-		vp.msaa_3d = Viewport.MSAA_2X
-	else:
-		# 高 / 标准保持原来的 MSAA 4x，避免 TAA 在高速细杆上爬行
-		vp.use_taa = false
-		vp.msaa_3d = Viewport.MSAA_4X
+	vp.fsr_sharpness = 0.2
+	vp.msaa_3d = Viewport.MSAA_2X if preset == Preset.LOW else Viewport.MSAA_4X
 
 
 func _apply_exposure() -> void:
@@ -601,32 +594,18 @@ func _process(delta: float) -> void:
 func _tier_label() -> String:
 	match tier:
 		1, 2:
-			return "分辨率"
+			return "关闭屏幕空间效果"
 		3:
 			return "关闭反射"
 		4:
-			return "关闭体积雾"
+			return "降低分辨率"
 		5:
 			return "关闭全局光照"
 		_:
 			return "关闭阴影与环境光遮蔽"
 
 
-func _motion(delta: float) -> void:
-	if blur_mat == null or host.get_tree() == null:
-		return
-	var cars := host.get_tree().get_nodes_in_group("player_car")
-	if cars.is_empty():
+func _motion(_delta: float) -> void:
+	# 全屏径向模糊会把楼和路面涂糊。速度感改由四周细线承担，不再采样屏幕。
+	if blur_rect:
 		blur_rect.visible = false
-		return
-	var kmh: float = cars[0].speed_kmh()
-	var t := clampf((kmh - 45.0) / 100.0, 0.0, 1.0)
-	if preset == Preset.LOW:
-		t = 0.0
-	elif preset == Preset.MEDIUM:
-		t *= 0.45
-	blur_rect.visible = t > 0.05
-	if blur_rect.visible:
-		blur_mat.set_shader_parameter("amount", lerpf(
-			float(blur_mat.get_shader_parameter("amount") if blur_mat.get_shader_parameter("amount") != null else 0.0),
-			t, clampf(delta * 4.0, 0.0, 1.0)))

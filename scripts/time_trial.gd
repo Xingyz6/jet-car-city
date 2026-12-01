@@ -78,6 +78,7 @@ func _build_rings() -> void:
 		var tag := Label3D.new()
 		tag.text = "%d  %s" % [i + 1, spec["name"]]
 		tag.font = _font()
+		tag.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		tag.font_size = 48
 		tag.pixel_size = 0.012
 		tag.position = Vector3(0, hole + 1.4, 0)
