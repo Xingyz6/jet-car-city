@@ -141,5 +141,5 @@ func _process(delta: float) -> void:
 		cam.rotate_object_local(Vector3.UP, look_yaw)
 	if absf(look_pitch) > 0.0001:
 		cam.rotate_object_local(Vector3.RIGHT, look_pitch)
-	var fov_target := (46.0 if close else 68.0) + ratio * (4.0 if close else 14.0)
+	var fov_target := (46.0 if close else 68.0) + ratio * (3.0 if close else 6.0)
 	cam.fov = lerpf(cam.fov, fov_target, clampf(delta * 3.0, 0.0, 1.0))

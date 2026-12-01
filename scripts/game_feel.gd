@@ -45,11 +45,12 @@ func _process(delta: float) -> void:
 	var car: Node3D = rig.car
 	var ratio := clampf(absf(car.speed) / 62.0, 0.0, 1.0)
 	var close := "--closecam" in OS.get_cmdline_user_args()
-	var target := 64.0 + ratio * 20.0 + (5.0 if car.boosting else 0.0)
+	# 速度只把视野从 68 拉到大约 74，再大边缘会被拉糊
+	var target := 68.0 + ratio * 6.0 + (2.0 if car.boosting else 0.0)
 	if rig.first_person:
-		target = 72.0 + ratio * 14.0 + (4.0 if car.boosting else 0.0)
+		target = 72.0 + ratio * 6.0 + (2.0 if car.boosting else 0.0)
 	elif close:
-		target = 46.0 + ratio * 6.0
+		target = 46.0 + ratio * 4.0
 	fov = lerpf(fov, target, 1.0 - exp(-3.4 * delta))
 
 	var locked_pos := cam.global_position
@@ -66,16 +67,14 @@ func _process(delta: float) -> void:
 	var flying: bool = car.flying
 	var boosting: bool = car.boosting
 	if was_flying and not flying:
-		shake = maxf(shake, 0.02)
+		shake = maxf(shake, 0.008)
 	if boosting and not was_boost:
-		shake = maxf(shake, 0.011)
+		shake = maxf(shake, 0.004)
 	was_flying = flying
 	was_boost = boosting
-	shake = move_toward(shake, 0.0, delta * 0.04)
+	shake = move_toward(shake, 0.0, delta * 0.35)
 	shake_t += delta
 	var amp := shake
-	if boosting and not get_tree().paused:
-		amp = maxf(amp, 0.0032)
 	var rumble := Basis.from_euler(Vector3(
 		cos(shake_t * 37.0) * amp * 0.7,
 		0.0,
@@ -86,9 +85,9 @@ func _process(delta: float) -> void:
 	cam.fov = fov
 
 	var kmh: float = car.speed_kmh()
-	var want := clampf((kmh - 34.0) / 130.0, 0.0, 1.0)
+	var want := clampf((kmh - 70.0) / 160.0, 0.0, 0.55)
 	if boosting:
-		want = clampf(want + 0.16, 0.0, 1.0)
+		want = clampf(want + 0.08, 0.0, 0.65)
 	var menu: Node = polish.get_node_or_null("GameMenu") if polish else null
 	if menu and bool(menu.get("visible")) and str(menu.get("screen")) != "playing":
 		want = 0.0
@@ -111,10 +110,8 @@ class SpeedLines extends Control:
 			var ang: float = float(i) / 22.0 * TAU + float(host.shake_t) * 0.35
 			var dir := Vector2(cos(ang), sin(ang))
 			var jitter := 0.65 + 0.35 * absf(sin(float(i) * 12.7 + host.shake_t))
-			var inner := lerpf(reach * 0.38, reach * 0.22, amt)
-			var outer := inner + reach * 0.46 * amt * jitter
-			var alpha := 0.08 + 0.34 * amt * jitter
+			var inner := lerpf(reach * 0.62, reach * 0.48, amt)
+			var outer := inner + reach * 0.28 * amt * jitter
+			var alpha := 0.05 + 0.16 * amt * jitter
 			draw_line(center + dir * inner, center + dir * outer,
-				Color(0.08, 0.14, 0.22, alpha * 0.45), 2.4)
-			draw_line(center + dir * inner, center + dir * outer,
-				Color(0.92, 0.97, 1.0, alpha), lerpf(1.1, 2.0, amt))
+				Color(0.92, 0.97, 1.0, alpha), 1.0)

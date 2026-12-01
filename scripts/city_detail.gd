@@ -587,6 +587,7 @@ func _sign_label(pos: Vector3, normal: Vector3, text: String) -> void:
 	var lb := Label3D.new()
 	lb.text = text
 	lb.font = _label_font()
+	lb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	lb.font_size = 72
 	lb.pixel_size = 0.009
 	lb.outline_size = 10

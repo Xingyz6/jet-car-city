@@ -562,6 +562,7 @@ func _shopfront(x: float, z: float, got: Dictionary, rot: float) -> void:
 	var lb := Label3D.new()
 	lb.text = word
 	lb.font = _font()
+	lb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	lb.font_size = 96
 	lb.pixel_size = 0.0085
 	lb.outline_size = 12
@@ -636,6 +637,7 @@ func _billboard(x: float, z: float, h: float, w: float, d: float) -> void:
 	var words := ["喷气小汽车", "SPARK", "夜之城", "拉面大王", "天空巴士", "汽水"]
 	lb.text = String(words.pick_random())
 	lb.font = _font()
+	lb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	lb.font_size = 128
 	lb.pixel_size = 0.0092
 	lb.outline_size = 0

@@ -1006,6 +1006,12 @@ func _maybe_screenshot() -> void:
 			car.global_position = Vector3(0, 55, 40)
 			car.velocity.y = 0.0
 			car.reset_physics_interpolation()
+		if a == "--drive":
+			# 截图用：地面高速，让动态模糊和速度线出现在这一帧里
+			car.virtual_throttle = 1.0
+			car.speed = 42.0
+			car.flying = false
+			car.hovering = false
 		if a == "--hold":
 			# 截图用：停在空中，不往前飞
 			car.flying = true
