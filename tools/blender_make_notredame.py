@@ -480,11 +480,21 @@ box("plinth", (44.5, 13.0, 1.35), (0, -4.6, 0.68), STONE_D, bevel=0.1)
 box("plinth2", (42.2, 11.2, 0.7), (0, -4.2, 1.55), STONE, bevel=0.06)
 
 # ---------------- 西立面主体 ----------------
-# 屏墙只到柱廊下方，柱廊本身镂空，能看到后面的天和屋顶
-box("facade", (41.0, 8.4, 38.6), (0, -4.4, 20.0), STONE, bevel=0.14)
-# 层间横带挑出约 1.6m
-for z, h in ((19.6, 1.05), (27.6, 1.15), (39.4, 1.35)):
-    box(f"cornice_{int(z)}", (43.6, 2.2, h), (0, 1.15, z), STONE_D, bevel=0.16)
+# 两侧墙从地面一直升到钟楼顶，和立面同一墙厚、同一前表面。
+# 中间只到柱廊下沿，两塔之间留空，能看到后面的尖塔。
+WALL_Y = -4.4
+WALL_D = 8.4          # 前表面 y=-0.2，后表面 y=-8.6
+HALF_X = 20.5
+INNER = 6.85          # 塔内侧，两塔之间净空 13.7m
+TW = HALF_X - INNER   # 13.65
+TX = (HALF_X + INNER) * 0.5
+box("facade_c", (INNER * 2.0, WALL_D, 39.4), (0.0, WALL_Y, 19.7), STONE, bevel=0.0)
+for s in (-1, 1):
+    box(f"facade_side_{s}", (TW + 0.08, WALL_D, 70.6),
+        (s * TX, WALL_Y, 35.3), STONE, bevel=0.0)
+# 层间横带挑出，贴在同一墙面上，不把塔托起来
+for z, h in ((19.6, 0.85), (27.6, 0.95), (39.2, 1.05)):
+    box(f"cornice_{int(z)}", (42.2, 1.35, h), (0.0, 0.35, z), STONE_D, bevel=0.08)
 
 # 三座门
 portal("door_c", 0.0, 9.0, 19.2, STONE, DARK, GLOW, n_orders=5)
@@ -510,41 +520,40 @@ for s in (-1, 1):
         arch(f"lancet_{s}_{k}", cx, 1.55, 28.2, 1.15, 0.35, 0.4, STONE, n=8, height=35.2)
         box(f"lancet_g_{s}_{k}", (0.95, 0.08, 5.6), (cx, -0.15, 31.0), GLASS_B)
 
-# 上层镂空尖券柱廊：背后没有墙
-for i in range(15):
-    x = -14.7 + i * 2.1
-    arch(f"gal_{i}", x, 1.7, 41.15, 1.35, 0.35, 0.42, STONE, n=8, height=45.6)
-    box(f"gal_col_{i}", (0.55, 0.85, 4.6), (x - 1.05, 0.85, 42.9), STONE, bevel=0.06)
-box("gal_col_last", (0.55, 0.85, 4.6), (14.7 + 1.05, 0.85, 42.9), STONE, bevel=0.06)
-box("gal_floor", (34.0, 1.5, 0.45), (0, 0.7, 40.5), STONE_D, bevel=0.05)
-box("gal_lintel", (34.5, 1.6, 0.7), (0, 0.85, 46.15), STONE_D, bevel=0.08)
+# 上层镂空柱廊只开在两塔之间，拱脚落在两侧墙的内侧
+box("gal_floor", (INNER * 2.0 + 0.4, 1.15, 0.55), (0.0, 0.15, 40.15), STONE_D, bevel=0.04)
+box("gal_lintel", (INNER * 2.0 + 0.4, 1.2, 0.7), (0.0, 0.2, 46.35), STONE_D, bevel=0.04)
+for i in range(6):
+    x = -5.25 + i * 2.1
+    arch(f"gal_{i}", x, 1.65, 41.05, 0.85, 0.05, 0.38, STONE, n=8, height=45.7)
+    box(f"gal_col_{i}", (0.48, 0.7, 5.2), (x - 1.05, 0.15, 43.0), STONE, bevel=0.04)
+box("gal_col_last", (0.48, 0.7, 5.2), (5.25 + 1.05, 0.15, 43.0), STONE, bevel=0.04)
 
-# ---------------- 双塔 ----------------
+# ---------------- 钟楼：墙已经从地面升上来，这里只加角柱和尖券窗 ----------------
 for s in (-1, 1):
-    tx = s * 13.7
-    box(f"tower_{s}", (12.2, 12.0, 25.0), (tx, -5.8, 57.6), STONE, bevel=0.12)
-    # 四角壁柱，把塔身从方块里分出来
-    for dx in (-1, 1):
-        for dy in (-1, 1):
-            box(f"tcorner_{s}_{dx}_{dy}", (1.7, 1.7, 26.2),
-                (tx + dx * 6.15, -5.8 + dy * 6.0, 58.0), STONE_D, bevel=0.08)
+    tx = s * TX
+    # 角柱与侧墙共用外角和前表面，从墙根一直到女儿墙
+    box(f"pier_out_{s}", (1.35, 1.25, 71.2),
+        (s * (HALF_X - 0.42), -0.15, 35.6), STONE_D, bevel=0.04)
+    box(f"pier_in_{s}", (1.15, 1.15, 31.2),
+        (s * (INNER + 0.35), -0.1, 55.4), STONE_D, bevel=0.04)
     # 西立面两扇细高尖券窗
     for k in (-1, 1):
         wx = tx + k * 2.35
-        box(f"bvoid_{s}_{k}", (1.35, 2.2, 13.5), (wx, -0.6, 57.2), VOID)
-        arch(f"bellf_{s}_{k}", wx, 1.7, 50.2, 1.45, 0.45, 0.5, STONE, n=10, height=66.2)
-        box(f"bellg_{s}_{k}", (0.85, 0.1, 11.5), (wx, -0.2, 56.2), GLASS_B)
-    box(f"mull_{s}", (0.45, 1.3, 14.5), (tx, 0.55, 57.0), STONE, bevel=0.04)
-    # 外侧同样一扇高窗
-    box(f"bvoidx_{s}", (1.8, 1.35, 13.2), (tx + s * 6.3, -5.8, 57.0), VOID)
-    arch_side(f"bellx_{s}", -5.8, 1.7, 50.2, tx + s * 7.3, tx + s * 6.2, 0.48, STONE, n=8, height=65.5)
-    box(f"bellgx_{s}", (0.1, 0.9, 11.2), (tx + s * 6.55, -5.8, 56.0), GLASS_B)
-    # 平顶、女儿墙和栏杆
-    box(f"troof_{s}", (14.6, 14.2, 0.8), (tx, -5.8, 70.2), STONE_D, bevel=0.08)
-    box(f"parapet_{s}", (13.4, 0.45, 1.35), (tx, 1.15, 71.1), STONE, bevel=0.05)
-    for i in range(8):
-        box(f"bal_{s}_{i}", (0.32, 0.32, 1.25),
-            (tx - 5.6 + i * 1.6, 1.35, 71.7), STONE, detail=True)
+        box(f"bvoid_{s}_{k}", (1.35, 1.8, 13.5), (wx, -1.3, 57.2), VOID)
+        arch(f"bellf_{s}_{k}", wx, 1.7, 50.2, 0.55, -0.15, 0.5, STONE, n=10, height=66.2)
+        box(f"bellg_{s}_{k}", (0.85, 0.1, 11.5), (wx, -0.35, 56.2), GLASS_B)
+    box(f"mull_{s}", (0.42, 0.7, 14.2), (tx, 0.05, 57.0), STONE, bevel=0.04)
+    # 外侧高窗落在外墙面上（x=±20.5）
+    box(f"bvoidx_{s}", (1.5, 1.35, 13.2), (s * 19.9, WALL_Y, 57.0), VOID)
+    arch_side(f"bellx_{s}", WALL_Y, 1.7, 50.2, s * 21.05, s * 19.7, 0.48, STONE, n=8, height=65.5)
+    box(f"bellgx_{s}", (0.1, 0.9, 11.2), (s * 20.45, WALL_Y, 56.0), GLASS_B)
+    # 平顶与栏杆，盖住同一道侧墙的顶端
+    box(f"troof_{s}", (TW + 0.5, WALL_D + 0.6, 0.7), (tx, WALL_Y, 70.7), STONE_D, bevel=0.05)
+    box(f"parapet_{s}", (TW - 0.4, 0.42, 1.15), (tx, 0.05, 71.45), STONE, bevel=0.04)
+    for i in range(7):
+        box(f"bal_{s}_{i}", (0.32, 0.32, 1.15),
+            (tx - 5.2 + i * 1.7, 0.2, 72.05), STONE, detail=True)
 
 # ---------------- 中殿 / 侧廊 / 屋顶 ----------------
 # 中殿高墙
