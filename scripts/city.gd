@@ -650,13 +650,35 @@ func _billboard(x: float, z: float, h: float, w: float, d: float) -> void:
 	add_child(lb)
 
 
+const CJK_FONT := preload("res://assets/fonts/DroidSansFallback.ttf")
+
+
+const INSCRIPTION := preload("res://assets/tex/fanhuashijie.png")
+
+
+func _inscription(pos: Vector3, yaw: float) -> void:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(14.4, 3.6)
+	mi.mesh = q
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = INSCRIPTION
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.4
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation.y = yaw
+	add_child(mi)
+
+
 func _font() -> Font:
+	# 系统字体在无 PingFang / 雅黑的机器上会把「华」的笔画吃成「化」。
+	# 打包一份带完整简体字形的字体，牌坊题字和店招都走它。
 	if font_cache == null:
-		var sf := SystemFont.new()
-		sf.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "Heiti SC",
-			"Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Source Han Sans SC"])
-		sf.allow_system_fallback = true
-		font_cache = sf
+		font_cache = CJK_FONT
 	return font_cache
 
 
@@ -842,6 +864,13 @@ func _landmark_mat(src: StandardMaterial3D) -> ShaderMaterial:
 	m.set_shader_parameter("albedo_color", src.albedo_color)
 	m.set_shader_parameter("roughness", src.roughness)
 	m.set_shader_parameter("metallic", src.metallic)
+	if src.albedo_texture != null:
+		m.set_shader_parameter("albedo_tex", src.albedo_texture)
+		m.set_shader_parameter("use_albedo_tex", true)
+	if src.normal_enabled and src.normal_texture != null:
+		m.set_shader_parameter("normal_tex", src.normal_texture)
+		m.set_shader_parameter("use_normal_tex", true)
+		m.set_shader_parameter("normal_depth", src.normal_scale)
 	var energy := 0.0
 	if src.emission_enabled:
 		energy = src.emission_energy_multiplier
@@ -1128,6 +1157,21 @@ func _cathedral() -> void:
 	apse.add_child(acs)
 	apse.position = Vector3(0, 15.0, 100.0)
 	cd.add_child(apse)
+	# 西立面洗墙灯：跟 T 的昼夜一起变亮，照亮门洞和石灰岩，不占碰撞
+	for sx in [-13.5, 0.0, 13.5]:
+		var spot := SpotLight3D.new()
+		spot.name = "FacadeWash"
+		spot.position = Vector3(200.0 + sx, 3.2, 192.0)
+		spot.rotation = Vector3(deg_to_rad(-42.0), PI, 0.0)
+		spot.light_color = Color(1.0, 0.86, 0.68)
+		spot.light_energy = 2.4
+		spot.spot_range = 42.0
+		spot.spot_angle = deg_to_rad(34.0)
+		spot.shadow_enabled = false
+		spot.light_indirect_energy = 1.2
+		spot.add_to_group("accent_light")
+		spot.set_meta("base_energy", 2.4)
+		add_child(spot)
 
 
 func _wtc() -> void:
@@ -1267,24 +1311,9 @@ func _triumph_arch() -> void:
 			_mbox(Vector3(2.6, 1.4, 2.6),
 					Vector3(s3 * (total_w * 0.5 - 2.4), attic_top + 0.7, gz + f3 * (depth * 0.5 - 1.8)),
 					Basis(), false)
-	# 题字：正反两面（刻在阁楼上，深灰字）
-	for s4 in [-1.0, 1.0]:
-		var lb := Label3D.new()
-		lb.text = "繁华世界"
-		lb.font = _font()
-		lb.font_size = 160
-		lb.pixel_size = 0.027
-		lb.outline_size = 8
-		lb.outline_modulate = Color("b9b0a0")
-		lb.modulate = Color("5b5346")
-		lb.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		lb.vertical_alignment = VerticalAlignment.VERTICAL_ALIGNMENT_CENTER
-		lb.horizontal_alignment = HorizontalAlignment.HORIZONTAL_ALIGNMENT_CENTER
-		lb.shaded = true
-		lb.double_sided = false
-		lb.position = Vector3(0, apex + attic_h * 0.52, gz + s4 * (depth * 0.5 + 0.1))
-		lb.rotation.y = 0.0 if s4 > 0.0 else PI
-		add_child(lb)
+	# 题字贴图：Label3D 会把「华」的上半裁掉，看起来像「化」
+	_inscription(Vector3(0, apex + attic_h * 0.52, gz + depth * 0.5 + 0.15), 0.0)
+	_inscription(Vector3(0, apex + attic_h * 0.52, gz - depth * 0.5 - 0.15), PI)
 	# 题字石框（无碰撞）
 	var frame_y := apex + attic_h * 0.52
 	var frame_w := 16.0

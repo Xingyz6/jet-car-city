@@ -8,12 +8,25 @@ uniform float roughness : hint_range(0.0, 1.0) = 0.5;
 uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 emission : source_color = vec3(0.0);
 uniform float emission_energy : hint_range(0.0, 16.0) = 0.0;
+uniform sampler2D albedo_tex : source_color, hint_default_white, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, repeat_enable;
+uniform bool use_albedo_tex = false;
+uniform bool use_normal_tex = false;
+uniform float normal_depth : hint_range(0.0, 2.0) = 0.9;
 global uniform float tod_lamp;
 
 void fragment() {
-	ALBEDO = albedo_color.rgb;
+	vec3 alb = albedo_color.rgb;
+	if (use_albedo_tex) {
+		alb *= texture(albedo_tex, UV).rgb;
+	}
+	ALBEDO = alb;
 	ROUGHNESS = roughness;
 	METALLIC = metallic;
+	if (use_normal_tex) {
+		NORMAL_MAP = texture(normal_tex, UV).rgb;
+		NORMAL_MAP_DEPTH = normal_depth;
+	}
 	float glow = clamp((tod_lamp - 0.2) / 3.6, 0.0, 1.0);
 	EMISSION = emission * emission_energy * mix(0.06, 0.85, glow);
 }
