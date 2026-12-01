@@ -173,26 +173,14 @@ func _make_flames() -> void:
 			flames.append(mi)
 
 
-func _outline_material_name(mi: MeshInstance3D) -> String:
-	var mat: Material = mi.get_active_material(0)
-	if mat == null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
-		mat = mi.mesh.surface_get_material(0)
-	return String(mat.resource_name).to_lower() if mat != null else ""
-
-
 func _add_outline(root: Node) -> void:
-	# 细一点的描边。玻璃和灯条不套壳，否则座舱和灯带会被黑边糊成一块。
+	# 反向壳描边：给每个网格套一层放大的黑色背面
 	var om := ShaderMaterial.new()
 	om.shader = OUTLINE_SHADER
-	om.set_shader_parameter("outline_width", 0.01)
-	om.set_shader_parameter("outline_color", Color(0.04, 0.05, 0.08, 1.0))
 	var targets: Array[MeshInstance3D] = []
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		targets.append(n)
 	for mi in targets:
-		var nm := _outline_material_name(mi)
-		if nm.contains("glass") or nm.contains("light") or nm.contains("tail") or nm.contains("flame") or nm.contains("amber") or nm.contains("underglow"):
-			continue
 		var dup := MeshInstance3D.new()
 		dup.mesh = mi.mesh
 		dup.material_override = om
