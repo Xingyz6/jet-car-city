@@ -30,7 +30,10 @@ Godot 4.7 单工程，桌面端（macOS / Windows）可直接运行。
 | `Backspace` | 退出计时赛，回到自由驾驶 |
 | `V` | 切换车身颜色（天蓝 / 珊瑚 / 珍珠白 / 薄荷） |
 | `T` | 切换天色：白天 / 日落 / 夜晚 |
-| `F3` / `F4` / `F11` / `Esc` | 帧率 / 画质（最高→高→标准→低）/ 全屏 / 退出 |
+| `N` | 静音 / 恢复（含音乐和音效） |
+| `F3` / `F4` / `F11` / `Esc` | 帧率 / 画质（最高→高→标准→低）/ 全屏 / 暂停 |
+
+开局先进入标题画面，可以选择自由驾驶、计时赛，或在设置里调画质、音量、音乐和转向灵敏度。`Esc` 暂停，暂停菜单里可以继续、改设置或退出。
 
 地面 1.35 m 以内的矮台阶可以直接开上去；从楼上掉下来也能在空中点火。
 
@@ -92,7 +95,12 @@ $G --headless --path . --export-release "Windows" "build/JetCarCity.exe"
 | `scripts/car.gd` | 车辆物理、能量、喷口火焰、音效、自动上台阶、悬停 |
 | `scripts/camera_rig.gd` | 双视角相机、防穿墙、自由转头 |
 | `scripts/city.gd` | 程序化城市 + 地标 + 高架 + 街道细节 |
-| `scripts/hud.gd` | 界面 |
+| `scripts/hud.gd` | 旧界面（帧率与画质提示仍在这里） |
+| `scripts/polish.gd` | 音乐、音效总线、标题/暂停菜单、镜头手感的入口 |
+| `scripts/hud_modern.gd` | 时速表、能量、计时分段、光环方向和小地图 |
+| `scripts/game_menu.gd` | 标题画面、暂停和设置 |
+| `scripts/audio_director.gd` | 背景音乐与追加音效 |
+| `scripts/game_feel.gd` | 视野、镜头平滑、抖动和速度线 |
 | `scripts/touch_controls.gd` | 手机触屏摇杆（mobile 平台才启用） |
 | `shaders/toon.gdshader` | 三阶卡通着色 |
 | `shaders/toon_tex.gdshader` | 带图集贴图的卡通着色（低模建筑用） |
