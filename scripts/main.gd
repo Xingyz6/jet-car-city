@@ -175,6 +175,12 @@ func _build_city() -> void:
 	city.set_script(load("res://scripts/city.gd"))
 	add_child(city)
 	city.build()
+	# 楼面/路面细化单独放在 city_detail，避免和 city.gd 的地标改动打架
+	var detail := Node.new()
+	detail.name = "CityDetail"
+	detail.set_script(load("res://scripts/city_detail.gd"))
+	city.add_child(detail)
+	detail.dress(graphics)
 
 
 ## 素材检视台：一排模型按 0/90/180/270 摆开，看哪一面是正立面（门窗在哪侧）
