@@ -8,7 +8,7 @@ import bpy
 import math
 import os
 
-ROOT = os.path.expanduser("~/游戏/jet-car-city")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets/oriental.glb")
 PREVIEW = os.path.join(ROOT, "shots/oriental_preview.png")
 
@@ -17,13 +17,16 @@ def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def mat(name, color, rough=0.45, metal=0.0):
+def mat(name, color, rough=0.45, metal=0.0, emission=None, strength=0.0):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes.get("Principled BSDF")
     b.inputs["Base Color"].default_value = (*color, 1.0)
     b.inputs["Roughness"].default_value = rough
     b.inputs["Metallic"].default_value = metal
+    if emission is not None:
+        b.inputs["Emission Color"].default_value = (*emission, 1.0)
+        b.inputs["Emission Strength"].default_value = strength
     return m
 
 
@@ -58,10 +61,10 @@ def sphere(name, r, loc, material=None, seg=28, ring_c=18):
     return o
 
 
-def ring(name, major, minor, z, material):
+def ring(name, major, minor, z, material, major_seg=36, minor_seg=8):
     bpy.ops.mesh.primitive_torus_add(major_radius=major, minor_radius=minor,
                                      location=(0, 0, z),
-                                     major_segments=36, minor_segments=8)
+                                     major_segments=major_seg, minor_segments=minor_seg)
     o = bpy.context.object
     o.name = name
     if material:
@@ -69,13 +72,54 @@ def ring(name, major, minor, z, material):
     return o
 
 
+def strut(name, p1, p2, thickness, material):
+    dx, dy, dz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
+    ln = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if ln < 0.05:
+        return None
+    yaw = math.atan2(dy, dx)
+    pitch = math.atan2(math.hypot(dx, dy), dz)
+    return box(name, (thickness, thickness, ln),
+               ((p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5, (p1[2] + p2[2]) * 0.5),
+               material, rot=(pitch, 0, yaw))
+
+
+def sphere_cage(prefix, radius, cz, material, meridians=8, segs=8, parallels=5, tube=0.26):
+    """球体经纬骨架：纬圈 + 分段经线，贴在球皮外侧。"""
+    out = []
+    for i in range(1, parallels + 1):
+        phi = math.pi * i / (parallels + 1)
+        z = cz + math.cos(phi) * radius
+        r = max(math.sin(phi) * radius, 0.6)
+        out.append(ring(f"{prefix}_par_{i}", r + 0.08, tube, z, material, major_seg=24, minor_seg=6))
+    for m in range(meridians):
+        th = math.radians(m * (360.0 / meridians))
+        for s in range(segs):
+            phi0 = math.pi * s / segs
+            phi1 = math.pi * (s + 1) / segs
+
+            def pt(phi, th=th):
+                rr = math.sin(phi) * (radius + 0.25)
+                return (math.cos(th) * rr, math.sin(th) * rr, cz + math.cos(phi) * (radius + 0.25))
+
+            o = strut(f"{prefix}_mer_{m}_{s}", pt(phi0), pt(phi1), tube * 1.6, material)
+            if o:
+                out.append(o)
+    return out
+
+
 clear()
-STEEL = mat("Steel", (0.66, 0.68, 0.71), rough=0.32, metal=0.5)
-STEEL_D = mat("SteelDark", (0.50, 0.53, 0.57), rough=0.4, metal=0.5)
-PEARL = mat("Pearl", (0.68, 0.67, 0.66), rough=0.3, metal=0.3)
-PEARL_D = mat("PearlDark", (0.55, 0.54, 0.54), rough=0.35, metal=0.3)
-BASE = mat("Base", (0.66, 0.65, 0.62), rough=0.85)
-GLASS = mat("Glass", (0.22, 0.26, 0.30), rough=0.15)
+STEEL = mat("Steel", (0.74, 0.76, 0.78), rough=0.22, metal=0.92)
+STEEL_D = mat("SteelDark", (0.40, 0.43, 0.47), rough=0.30, metal=0.88)
+PEARL = mat("Pearl", (0.80, 0.78, 0.74), rough=0.26, metal=0.45)
+PEARL_D = mat("PearlDark", (0.52, 0.50, 0.48), rough=0.32, metal=0.40)
+BASE = mat("Base", (0.60, 0.58, 0.54), rough=0.7, metal=0.04)
+GLASS = mat("Glass", (0.45, 0.62, 0.78), rough=0.05, metal=0.08,
+            emission=(0.65, 0.82, 1.0), strength=2.6)
+GLASS_W = mat("GlassWarm", (1.0, 0.78, 0.48), rough=0.07, metal=0.04,
+              emission=(1.0, 0.68, 0.32), strength=3.2)
+BEACON = mat("Beacon", (1.0, 0.18, 0.08), rough=0.28, metal=0.12,
+             emission=(1.0, 0.08, 0.04), strength=9.0)
 
 P = []
 
@@ -141,9 +185,18 @@ P.append(sphere("low_sphere", LOW_R, (0, 0, LOW_Y), PEARL, seg=36, ring_c=24))
 for dy in (-14.0, 0.0, 14.0):
     rr = math.sqrt(max(LOW_R * LOW_R - dy * dy, 1.0))
     P.append(ring(f"low_band_{int(dy)}", rr + 0.15, 0.28, LOW_Y + dy, STEEL_D))
-for dy in (-8.0, 8.0):
+for dy in (-16.0, -8.0, 8.0, 16.0):
     rr = math.sqrt(max(LOW_R * LOW_R - dy * dy, 1.0))
-    P.append(ring(f"low_win_{int(dy)}", rr + 0.1, 0.55, LOW_Y + dy, GLASS))
+    P.append(ring(f"low_win_{int(dy)}", rr + 0.12, 0.42, LOW_Y + dy, GLASS_W))
+# 赤道一圈落地窗格（薄金属框 + 暖色玻璃）
+for i in range(16):
+    a = math.radians(i * (360.0 / 16) + 8)
+    x = math.cos(a) * (LOW_R + 0.2)
+    y = math.sin(a) * (LOW_R + 0.2)
+    P.append(box(f"low_pane_{i}", (4.2, 0.28, 3.6), (x, y, LOW_Y), GLASS_W,
+                 rot=(0, 0, a - math.pi * 0.5)))
+    P.append(box(f"low_mull_{i}", (0.28, 0.55, 3.8), (x * 1.01, y * 1.01, LOW_Y), STEEL_D,
+                 rot=(0, 0, a - math.pi * 0.5)))
 for i in range(5):
     a = math.radians(i * 72 + 18)
     P.append(sphere(f"low_small_{i}", 6.5,
@@ -170,9 +223,15 @@ P.append(sphere("up_sphere", UP_R, (0, 0, UP_Y), PEARL, seg=36, ring_c=24))
 for dy in (-12.0, 0.0, 12.0):
     rr = math.sqrt(max(UP_R * UP_R - dy * dy, 1.0))
     P.append(ring(f"up_band_{int(dy)}", rr + 0.15, 0.25, UP_Y + dy, STEEL_D))
-for dy in (-7.0, 7.0):
+for dy in (-10.0, -4.0, 4.0, 10.0):
     rr = math.sqrt(max(UP_R * UP_R - dy * dy, 1.0))
-    P.append(ring(f"up_win_{int(dy)}", rr + 0.1, 0.5, UP_Y + dy, GLASS))
+    P.append(ring(f"up_win_{int(dy)}", rr + 0.1, 0.36, UP_Y + dy, GLASS_W))
+for i in range(12):
+    a = math.radians(i * 30 + 6)
+    x = math.cos(a) * (UP_R + 0.15)
+    y = math.sin(a) * (UP_R + 0.15)
+    P.append(box(f"up_pane_{i}", (3.4, 0.24, 2.8), (x, y, UP_Y), GLASS_W,
+                 rot=(0, 0, a - math.pi * 0.5)))
 
 # 上球体到太空舱之间的桁架桅杆
 MAST_BOTTOM = UP_Y + UP_R + 2.0
@@ -187,7 +246,8 @@ for k in range(4):
 # ---------------- 太空舱 ----------------
 SPACE_Y = 332.0
 P.append(sphere("space", 11.5, (0, 0, SPACE_Y), PEARL, seg=26, ring_c=18))
-P.append(ring("space_ring", 11.7, 0.35, SPACE_Y, GLASS))
+P.append(ring("space_ring", 11.7, 0.35, SPACE_Y, GLASS_W))
+P.append(ring("space_ring2", 8.2, 0.22, SPACE_Y + 6.5, GLASS))
 P.append(cyl("space_base", 8.5, 10.0, (0, 0, SPACE_Y - 14.0), STEEL, verts=18, r2=5.0))
 
 # ---------------- 天线 ----------------
@@ -196,19 +256,49 @@ P.append(cyl("ant2", 1.5, 34.0, (0, 0, SPACE_Y + 56.0), STEEL_D, verts=12, r2=0.
 P.append(cyl("ant3", 0.7, 26.0, (0, 0, SPACE_Y + 86.0), STEEL_D, verts=8, r2=0.2))
 for k in range(3):
     P.append(ring(f"ant_ring_{k}", 2.2 - k * 0.6, 0.22, SPACE_Y + 30.0 + k * 22.0, STEEL))
+P.append(sphere("beacon", 1.35, (0, 0, SPACE_Y + 100.5), BEACON, seg=12, ring_c=8))
+P.append(sphere("beacon_mid", 0.7, (0, 0, SPACE_Y + 48.0), BEACON, seg=10, ring_c=6))
+
+# 球笼、腿间加密桁架：低画质可整组关掉
+D = []
+D += sphere_cage("low_cage", LOW_R, LOW_Y, STEEL_D, meridians=8, segs=8, parallels=4, tube=0.22)
+D += sphere_cage("up_cage", UP_R, UP_Y, STEEL_D, meridians=8, segs=6, parallels=3, tube=0.18)
+D += sphere_cage("sp_cage", 11.5, SPACE_Y, STEEL, meridians=6, segs=6, parallels=2, tube=0.16)
+for i in range(3):
+    a1 = math.radians(LEG_ANGLES[i])
+    a2 = math.radians(LEG_ANGLES[(i + 1) % 3])
+    for (z1, r1, z2, r2) in ((12.0, 30.0, 28.0, 24.0), (28.0, 24.0, 50.0, 15.0)):
+        p1 = (math.cos(a1) * r1, math.sin(a1) * r1, z1)
+        p2 = (math.cos(a2) * r2, math.sin(a2) * r2, z2)
+        o = strut(f"lat_{i}_{int(z1)}", p1, p2, 0.55, STEEL_D)
+        if o:
+            D.append(o)
+
+
+def join_as(objs, name):
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    obj = bpy.context.object
+    obj.name = name
+    return obj
+
 
 # ---------------- 合并导转 ----------------
-for o in bpy.data.objects:
-    o.select_set(True)
-bpy.context.view_layer.objects.active = P[0]
-bpy.ops.object.join()
-bpy.context.object.name = "OrientalPearl"
+core = join_as(P, "Core")
+detail = join_as(D, "Detail")
+print("TRIS core", sum(max(len(p.vertices) - 2, 0) for p in core.data.polygons),
+      "detail", sum(max(len(p.vertices) - 2, 0) for p in detail.data.polygons))
 bpy.ops.object.select_all(action='DESELECT')
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB',
                           export_apply=True, export_yup=True, use_selection=False)
 print("EXPORTED", OUT, os.path.getsize(OUT))
+if os.environ.get("SKIP_PREVIEW") == "1":
+    raise SystemExit(0)
 
 # ---------------- 预览 ----------------
 bpy.ops.mesh.primitive_plane_add(size=1000, location=(0, 0, 0))

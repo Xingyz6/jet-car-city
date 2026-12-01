@@ -536,6 +536,8 @@ func _push_accents() -> void:
 	for n in host.get_tree().get_nodes_in_group("accent_light"):
 		if n is Light3D and n.has_meta("base_energy"):
 			(n as Light3D).light_energy = float(n.get_meta("base_energy")) * mul
+	# 地标自发光（玻璃、航标、大理石洗墙）和低画质细节开关
+	host.get_tree().call_group("landmark_host", "apply_landmark_style", tod, preset)
 
 
 func _push_car_style() -> void:

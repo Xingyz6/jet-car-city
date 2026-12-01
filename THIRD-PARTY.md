@@ -18,10 +18,11 @@
 - 授权：MIT License，全文见 <https://godotengine.org/license>
 - Copyright © 2014-present Godot Engine contributors；Copyright © 2007-2014 Juan Linietsky, Ariel Manzur
 
-## 3. 系统字体
+## 3. 字体
 
-- 界面与招牌文字使用**操作系统自带**字体（macOS：PingFang SC 等；Windows：Microsoft YaHei 等）
-- 本项目**未打包、未分发**任何字体文件，仅在运行时按名称请求系统字体
+- 界面仍尽量使用操作系统自带字体（macOS：PingFang SC 等；Windows：Microsoft YaHei 等）
+- 牌坊题字和店招打包了 [Droid Sans Fallback](https://android.googlesource.com/platform/frameworks/base/+/master/data/fonts/)（`assets/fonts/DroidSansFallback.ttf`），避免没有中文字体时把「华」画成「化」
+- 授权：Apache License 2.0
 
 ## 4. 本项目自制内容
 
