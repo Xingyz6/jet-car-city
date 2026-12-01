@@ -89,10 +89,14 @@ func _process(delta: float) -> void:
 	cam_yaw = lerp_angle(cam_yaw, car_yaw, 1.0 - exp(-7.0 * delta))
 	var rot := Basis(Vector3.UP, cam_yaw)
 
-	var dist := 9.0 + ratio * 1.1
-	var height := 3.7 + ratio * 0.25
-	var pivot := car_pos + Vector3(0, 1.6, 0)
-	var want := car_pos + rot * Vector3(0, height, dist)
+	# --closecam 只给截图用：贴到车身旁边，正常游玩距离不变
+	var close := "--closecam" in OS.get_cmdline_user_args()
+	# 后侧 3/4：能看到轮毂、进气口、尾灯和座舱，而不是只看见车顶
+	var dist := (4.6 if close else 9.0) + ratio * (0.15 if close else 1.1)
+	var height := (1.55 if close else 3.7) + ratio * (0.08 if close else 0.25)
+	var side := 2.5 if close else 0.0
+	var pivot := car_pos + Vector3(0, 0.7 if close else 1.6, 0)
+	var want := car_pos + rot * Vector3(side, height, dist)
 	want.y = maxf(want.y, 2.2)
 
 	# 防穿墙：先算理想拉近距离，再"拉近快、放开慢"，
@@ -115,7 +119,9 @@ func _process(delta: float) -> void:
 	# 只让环绕角和拉近距离平滑，这样车永远不会"相对相机往前窜"
 	cam.global_position = pivot + dir * clip
 
-	var look := car_pos + Vector3(0, 1.5, 0) + rot * Vector3(0, 0, -6)
+	var look := car_pos + Vector3(0, 0.82 if close else 1.5, 0)
+	if not close:
+		look += rot * Vector3(0, 0, -6)
 	if cam.global_position.distance_to(look) > 0.2:
 		cam.look_at(look, Vector3.UP)
 	# 在 look_at 之后叠加转头偏移：相机位置不变，只改动朝向
@@ -123,4 +129,5 @@ func _process(delta: float) -> void:
 		cam.rotate_object_local(Vector3.UP, look_yaw)
 	if absf(look_pitch) > 0.0001:
 		cam.rotate_object_local(Vector3.RIGHT, look_pitch)
-	cam.fov = lerpf(cam.fov, 68.0 + ratio * 14.0, clampf(delta * 3.0, 0.0, 1.0))
+	var fov_target := (46.0 if close else 68.0) + ratio * (4.0 if close else 14.0)
+	cam.fov = lerpf(cam.fov, fov_target, clampf(delta * 3.0, 0.0, 1.0))
