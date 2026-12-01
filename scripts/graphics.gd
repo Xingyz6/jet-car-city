@@ -32,6 +32,10 @@ var force_no_shadow := false
 var force_msaa := -1
 var force_no_taa := false
 var styled := false
+var sky_from := 0
+var sky_to := 0
+var sky_mix := 1.0
+var star_tex: Texture2D
 
 var host: Node
 
@@ -66,6 +70,9 @@ func setup(main_node: Node) -> void:
 		if a.begins_with("--tod="):
 			tod = _parse_tod(a.substr(6))
 	_detect_adapter()
+	sky_from = tod
+	sky_to = tod
+	sky_mix = 1.0
 	if not _has_arg_prefix("--preset=") and preset == Preset.ULTRA and software:
 		# 软件渲染扛不住 SDFGI。显式 --preset=ultra 仍然照开。
 		preset = Preset.HIGH
@@ -128,8 +135,10 @@ func _build_environment() -> void:
 	physical_sky.use_debanding = true
 	simple_sky = ProceduralSkyMaterial.new()
 	simple_sky.use_debanding = true
-	simple_sky.sky_cover_modulate = Color(1, 1, 1, 0.55)
-	sky.sky_material = physical_sky
+	simple_sky.sky_cover_modulate = Color(1, 1, 1, 0)
+	star_tex = _make_stars()
+	# 各档都用同一张程序化天空。物理天空在 ACES 下容易被压成灰蓝。
+	sky.sky_material = simple_sky
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 1.0
@@ -174,8 +183,11 @@ func cycle_preset() -> String:
 
 
 func cycle_tod() -> String:
+	sky_from = sky_to if sky_mix >= 1.0 else sky_from
 	tod = (tod + 1) % 3
-	apply()
+	sky_to = tod
+	sky_mix = 0.0
+	_apply_sky_blend(0.0)
 	_toast("天色 · %s（T 切换）" % TOD_NAME[tod])
 	print("TOD %s" % TOD_NAME[tod])
 	return TOD_NAME[tod]
@@ -193,98 +205,157 @@ func apply() -> void:
 
 
 func _apply_sky() -> void:
-	var use_physical := preset != Preset.LOW
-	if use_physical:
-		sky.sky_material = physical_sky
-	else:
-		sky.sky_material = simple_sky
-	# 白天：干净的物理天空。日落：低太阳 + 高浑浊度。夜晚：太阳落到地平线下，路灯接手。
-	if tod == 0:
-		physical_sky.rayleigh_coefficient = 2.0
-		physical_sky.rayleigh_color = Color(0.27, 0.52, 1.0)
-		physical_sky.mie_coefficient = 0.0045
-		physical_sky.mie_eccentricity = 0.78
-		physical_sky.mie_color = Color(0.85, 0.9, 1.0)
-		physical_sky.turbidity = 2.0
-		physical_sky.sun_disk_scale = 1.6
-		physical_sky.ground_color = Color(0.45, 0.55, 0.52)
-		physical_sky.energy_multiplier = 1.45
-		sun.rotation_degrees = Vector3(-46, -38, 0)
-		sun.light_energy = 1.5
-		sun.light_color = Color("fff6e8")
-		sun.light_angular_distance = 0.35
-		simple_sky.sky_top_color = Color("62b8ea")
-		simple_sky.sky_horizon_color = Color("d8eef8")
-		simple_sky.ground_bottom_color = Color("c5d4c8")
-		simple_sky.ground_horizon_color = Color("d8eef8")
-		env.fog_light_color = Color("d4ecf8")
-		env.volumetric_fog_albedo = Color(0.72, 0.82, 0.92)
-		env.ambient_light_energy = 0.82
-	elif tod == 1:
-		physical_sky.rayleigh_coefficient = 1.35
-		physical_sky.rayleigh_color = Color(0.45, 0.48, 0.85)
-		physical_sky.mie_coefficient = 0.045
-		physical_sky.mie_eccentricity = 0.82
-		physical_sky.mie_color = Color(1.0, 0.48, 0.22)
-		physical_sky.turbidity = 9.5
-		physical_sky.sun_disk_scale = 8.0
-		physical_sky.ground_color = Color(0.32, 0.18, 0.12)
-		physical_sky.energy_multiplier = 0.95
-		sun.rotation_degrees = Vector3(-14, -58, 0)
-		sun.light_energy = 1.7
-		sun.light_color = Color(1.0, 0.58, 0.28)
-		sun.light_angular_distance = 0.7
-		simple_sky.sky_top_color = Color("24365c")
-		simple_sky.sky_horizon_color = Color("ffb07a")
-		simple_sky.ground_bottom_color = Color("6a4030")
-		simple_sky.ground_horizon_color = Color("ffb07a")
-		env.fog_light_color = Color("ffc4a0")
-		env.volumetric_fog_albedo = Color(0.95, 0.72, 0.52)
-		env.ambient_light_energy = 0.48
-	else:
-		physical_sky.rayleigh_coefficient = 0.35
-		physical_sky.rayleigh_color = Color(0.15, 0.2, 0.45)
-		physical_sky.mie_coefficient = 0.002
-		physical_sky.mie_eccentricity = 0.7
-		physical_sky.mie_color = Color(0.55, 0.65, 0.95)
-		physical_sky.turbidity = 0.6
-		physical_sky.sun_disk_scale = 0.4
-		physical_sky.ground_color = Color(0.02, 0.03, 0.05)
-		physical_sky.energy_multiplier = 0.12
-		sun.rotation_degrees = Vector3(-28, 150, 0)
-		sun.light_energy = 0.22
-		sun.light_color = Color(0.65, 0.74, 1.0)
-		sun.light_angular_distance = 0.2
-		simple_sky.sky_top_color = Color("070b16")
-		simple_sky.sky_horizon_color = Color("1a2744")
-		simple_sky.ground_bottom_color = Color("05060a")
-		simple_sky.ground_horizon_color = Color("1a2744")
-		env.fog_light_color = Color("1c2740")
-		env.volumetric_fog_albedo = Color(0.35, 0.42, 0.6)
-		env.ambient_light_energy = 0.22
-	simple_sky.sky_energy_multiplier = 1.0
-	simple_sky.sun_angle_max = 28.0
-	simple_sky.sun_curve = 0.08
-	RenderingServer.global_shader_parameter_set("tod_lamp", [0.25, 1.5, 4.2][tod])
+	if sky_mix >= 1.0:
+		sky_from = tod
+		sky_to = tod
+	_apply_sky_blend(sky_mix)
+
+
+func _sky_pack(i: int) -> Dictionary:
+	# 程序化天空：颜色写死，不走物理散射，避免 ACES 把晴天压成灰青。
+	match i:
+		0:
+			return {
+				"top": Color(0.05, 0.24, 0.78),
+				"horizon": Color(0.62, 0.84, 1.0),
+				"gbot": Color(0.28, 0.50, 0.82),
+				"ghor": Color(0.64, 0.84, 1.0),
+				"curve": 0.62,
+				"genergy": 1.05,
+				"sun_disk": 32.0,
+				"sun_curve": 0.035,
+				"fog": Color(0.62, 0.84, 1.0),
+				"vol": Color(0.70, 0.86, 1.0),
+				"amb": 0.62,
+				"sun_rot": Vector3(-48, -36, 0),
+				"sun_e": 1.15,
+				"sun_col": Color(1.0, 0.98, 0.92),
+				"sun_soft": 0.25,
+				"exposure": 0.98,
+				"sat": 1.18,
+				"lamp": 0.2,
+				"stars": 0.0,
+			}
+		1:
+			return {
+				"top": Color(0.32, 0.16, 0.62),
+				"horizon": Color(1.0, 0.46, 0.22),
+				"gbot": Color(0.36, 0.12, 0.28),
+				"ghor": Color(0.98, 0.38, 0.32),
+				"curve": 0.055,
+				"genergy": 1.15,
+				"sun_disk": 40.0,
+				"sun_curve": 0.02,
+				"fog": Color(1.0, 0.62, 0.42),
+				"vol": Color(1.0, 0.62, 0.38),
+				"amb": 0.5,
+				"sun_rot": Vector3(-12, -58, 0),
+				"sun_e": 1.55,
+				"sun_col": Color(1.0, 0.52, 0.22),
+				"sun_soft": 0.65,
+				"exposure": 1.02,
+				"sat": 1.22,
+				"lamp": 1.5,
+				"stars": 0.0,
+			}
+		_:
+			return {
+				"top": Color(0.03, 0.06, 0.20),
+				"horizon": Color(0.12, 0.20, 0.48),
+				"gbot": Color(0.02, 0.03, 0.08),
+				"ghor": Color(0.08, 0.12, 0.32),
+				"curve": 0.14,
+				"genergy": 0.95,
+				"sun_disk": 6.0,
+				"sun_curve": 0.2,
+				"fog": Color(0.10, 0.16, 0.38),
+				"vol": Color(0.12, 0.18, 0.40),
+				"amb": 0.28,
+				"sun_rot": Vector3(-22, 140, 0),
+				"sun_e": 0.26,
+				"sun_col": Color(0.72, 0.82, 1.0),
+				"sun_soft": 0.15,
+				"exposure": 1.08,
+				"sat": 1.15,
+				"lamp": 4.2,
+				"stars": 1.0,
+			}
+
+
+func _c(a: Color, b: Color, t: float) -> Color:
+	return a.lerp(b, t)
+
+
+func _apply_sky_blend(t: float) -> void:
+	var a: Dictionary = _sky_pack(sky_from)
+	var b: Dictionary = _sky_pack(sky_to)
+	simple_sky.sky_top_color = _c(a["top"], b["top"], t)
+	simple_sky.sky_horizon_color = _c(a["horizon"], b["horizon"], t)
+	simple_sky.ground_bottom_color = _c(a["gbot"], b["gbot"], t)
+	simple_sky.ground_horizon_color = _c(a["ghor"], b["ghor"], t)
+	simple_sky.sky_curve = lerpf(a["curve"], b["curve"], t)
+	simple_sky.ground_curve = 0.08
+	simple_sky.sky_energy_multiplier = lerpf(a["genergy"], b["genergy"], t)
+	simple_sky.ground_energy_multiplier = 1.0
+	simple_sky.sun_angle_max = lerpf(a["sun_disk"], b["sun_disk"], t)
+	simple_sky.sun_curve = lerpf(a["sun_curve"], b["sun_curve"], t)
+	var stars: float = lerpf(a["stars"], b["stars"], t)
+	simple_sky.sky_cover = star_tex if stars > 0.04 else null
+	simple_sky.sky_cover_modulate = Color(1, 1, 1, stars)
+	# 物理天空留着，但不再拿来当背景。参数调成晴天，免得以后误开又变灰。
+	physical_sky.rayleigh_coefficient = 3.2
+	physical_sky.rayleigh_color = Color(0.12, 0.38, 1.0)
+	physical_sky.mie_coefficient = 0.0008
+	physical_sky.turbidity = 1.05
+	physical_sky.ground_color = Color(0.55, 0.75, 0.98)
+	physical_sky.energy_multiplier = 1.3
+	physical_sky.sun_disk_scale = 1.2
+	env.fog_light_color = _c(a["fog"], b["fog"], t)
+	env.volumetric_fog_albedo = _c(a["vol"], b["vol"], t)
+	env.ambient_light_energy = lerpf(a["amb"], b["amb"], t)
+	var ra: Vector3 = a["sun_rot"]
+	var rb: Vector3 = b["sun_rot"]
+	sun.rotation_degrees = ra.lerp(rb, t)
+	sun.light_energy = lerpf(a["sun_e"], b["sun_e"], t)
+	sun.light_color = _c(a["sun_col"], b["sun_col"], t)
+	sun.light_angular_distance = lerpf(a["sun_soft"], b["sun_soft"], t)
+	# 夜晚不要在天上再画一个太阳盘
+	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_AND_SKY if stars < 0.5 else DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	env.tonemap_exposure = lerpf(a["exposure"], b["exposure"], t)
+	env.adjustment_saturation = lerpf(a["sat"], b["sat"], t)
+	RenderingServer.global_shader_parameter_set("tod_lamp", lerpf(a["lamp"], b["lamp"], t))
+
+
+func _make_stars() -> Texture2D:
+	var img := Image.create(256, 128, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 1))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 220:
+		var x := rng.randi_range(0, 255)
+		var y := rng.randi_range(0, 70)
+		var v := rng.randf_range(0.55, 1.0)
+		img.set_pixel(x, y, Color(v, v, minf(1.0, v + 0.15), 1))
+	return ImageTexture.create_from_image(img)
 
 
 func _apply_grade() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_white = 6.0
-	env.tonemap_exposure = [1.05, 1.0, 0.92][tod]
+	# white 拉高，亮天空不会被 ACES 压成中灰
+	env.tonemap_white = 10.0
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 1.0
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.22 if tod != 2 else 1.08
+	env.adjustment_contrast = 1.04
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 480.0 if preset >= Preset.MEDIUM else 700.0
-	env.fog_depth_end = 2600.0
-	env.fog_depth_curve = 1.35
-	env.fog_light_energy = 0.85
-	env.fog_sky_affect = 0.25
-	env.fog_aerial_perspective = 0.28 if preset <= Preset.HIGH else 0.12
-	env.fog_sun_scatter = 0.35 if tod == 1 else 0.12
+	env.fog_depth_begin = 700.0
+	env.fog_depth_end = 2800.0
+	env.fog_depth_curve = 1.6
+	env.fog_light_energy = 0.28
+	# 雾不要染天空，否则晴天会变成灰青
+	env.fog_sky_affect = 0.0
+	env.fog_aerial_perspective = 0.0
+	env.fog_sun_scatter = 0.15 if tod != 2 else 0.0
 	env.background_energy_multiplier = 1.0
 
 
@@ -359,7 +430,7 @@ func _apply_effects() -> void:
 	env.volumetric_fog_ambient_inject = 0.45
 	env.volumetric_fog_gi_inject = 0.85 if sdfgi else 0.35
 	env.volumetric_fog_emission = Color(0, 0, 0)
-	env.volumetric_fog_sky_affect = 0.4
+	env.volumetric_fog_sky_affect = 0.0
 	env.volumetric_fog_temporal_reprojection_enabled = true
 	env.volumetric_fog_temporal_reprojection_amount = 0.85
 
@@ -493,6 +564,9 @@ func _process(delta: float) -> void:
 		_push_accents()
 		_push_car_style()
 	_motion(delta)
+	if sky_mix < 1.0:
+		sky_mix = minf(1.0, sky_mix + delta * 1.7)
+		_apply_sky_blend(sky_mix)
 	if auto_lock:
 		return
 	warmup_left -= delta
